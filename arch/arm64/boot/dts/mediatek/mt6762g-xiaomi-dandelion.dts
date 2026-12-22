@@ -99,6 +99,13 @@
 			linux,cma-default;
 		};
 
+		consys_mem: consys {
+			size = <0 0x400000>;
+			alignment = <0 0x1000000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+			no-map;
+		};
+
 		ramoops@47c90000 {
 			compatible = "ramoops";
 			reg = <0 0x47c90000 0 0xe0000>;
@@ -149,9 +156,24 @@
 	status = "okay";
 };
 
+&btif {
+	status = "okay";
+};
+
 &cci {
 	proc-supply = <&mt6357_vproc_reg>;
 	sram-supply = <&mt6357_vsram_proc_reg>;
+};
+
+&connectivity {
+	memory-region = <&consys_mem>;
+	pinctrl-names = "default", "active";
+	pinctrl-0 = <&conn_off_pins>;
+	pinctrl-1 = <&conn_pins>;
+	vcn18-supply = <&mt6357_vcn18_reg>;
+	vcn28-supply = <&mt6357_vcn28_reg>;
+	vcn33-bt-supply = <&mt6357_vcn33_bt_reg>;
+	vcn33-wifi-supply = <&mt6357_vcn33_wifi_reg>;
 };
 
 &cpu0 {
@@ -351,6 +373,34 @@
 				 <PINMUX_GPIO141__FUNC_AUD_SYNC_MISO>,
 				 <PINMUX_GPIO142__FUNC_AUD_DAT_MISO0>,
 				 <PINMUX_GPIO143__FUNC_AUD_DAT_MISO1>;
+		};
+	};
+
+	conn_off_pins: conn-off-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO113__FUNC_GPIO113>,
+				 <PINMUX_GPIO114__FUNC_GPIO114>,
+				 <PINMUX_GPIO115__FUNC_GPIO115>,
+				 <PINMUX_GPIO116__FUNC_GPIO116>,
+				 <PINMUX_GPIO117__FUNC_GPIO117>,
+				 <PINMUX_GPIO118__FUNC_GPIO118>,
+				 <PINMUX_GPIO119__FUNC_GPIO119>,
+				 <PINMUX_GPIO120__FUNC_GPIO120>,
+				 <PINMUX_GPIO121__FUNC_GPIO121>;
+		};
+	};
+
+	conn_pins: conn-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO113__FUNC_CONN_TOP_CLK>,
+				 <PINMUX_GPIO114__FUNC_CONN_TOP_DATA>,
+				 <PINMUX_GPIO115__FUNC_CONN_BT_CLK>,
+				 <PINMUX_GPIO116__FUNC_CONN_BT_DATA>,
+				 <PINMUX_GPIO117__FUNC_CONN_WF_CTRL0>,
+				 <PINMUX_GPIO118__FUNC_CONN_WF_CTRL1>,
+				 <PINMUX_GPIO119__FUNC_CONN_WF_CTRL2>,
+				 <PINMUX_GPIO120__FUNC_CONN_WB_PTA>,
+				 <PINMUX_GPIO121__FUNC_CONN_HRST_B>;
 		};
 	};
 
