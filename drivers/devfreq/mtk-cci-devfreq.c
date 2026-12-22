@@ -142,11 +142,20 @@ static int mtk_ccifreq_target(struct device *dev, unsigned long *freq,
 	struct mtk_ccifreq_drv *drv = dev_get_drvdata(dev);
 	struct clk *cci_pll;
 	struct dev_pm_opp *opp;
-	unsigned long opp_rate;
 	int voltage, pre_voltage, inter_voltage, target_voltage, ret;
 
 	if (!drv)
 		return -EINVAL;
+
+	/* The clock must run at the rate of the OPP the voltage is from. */
+	opp = devfreq_recommended_opp(dev, freq, flags);
+	if (IS_ERR(opp)) {
+		dev_err(dev, "failed to find opp for freq: %ld\n", *freq);
+		return PTR_ERR(opp);
+	}
+
+	voltage = dev_pm_opp_get_voltage(opp);
+	dev_pm_opp_put(opp);
 
 	if (drv->pre_freq == *freq)
 		return 0;
@@ -155,17 +164,6 @@ static int mtk_ccifreq_target(struct device *dev, unsigned long *freq,
 
 	inter_voltage = drv->inter_voltage;
 	cci_pll = clk_get_parent(drv->cci_clk);
-
-	opp_rate = *freq;
-	opp = devfreq_recommended_opp(dev, &opp_rate, 1);
-	if (IS_ERR(opp)) {
-		dev_err(dev, "failed to find opp for freq: %ld\n", opp_rate);
-		ret = PTR_ERR(opp);
-		goto out_unlock;
-	}
-
-	voltage = dev_pm_opp_get_voltage(opp);
-	dev_pm_opp_put(opp);
 
 	if (unlikely(drv->pre_voltage <= 0))
 		pre_voltage = regulator_get_voltage(drv->proc_reg);
