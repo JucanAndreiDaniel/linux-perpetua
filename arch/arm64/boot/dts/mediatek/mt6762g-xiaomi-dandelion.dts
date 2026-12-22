@@ -334,6 +334,25 @@
 	status = "okay";
 };
 
+&mmc1 {
+	pinctrl-names = "default", "state_uhs";
+	pinctrl-0 = <&mmc1_pins>;
+	pinctrl-1 = <&mmc1_pins>;
+	assigned-clocks = <&topckgen CLK_TOP_MSDC30_1_SEL>;
+	assigned-clock-parents = <&topckgen CLK_TOP_MSDCPLL_D2>;
+	bus-width = <4>;
+	cap-sd-highspeed;
+	cd-gpios = <&pio 1 GPIO_ACTIVE_HIGH>;
+	max-frequency = <200000000>;
+	no-mmc;
+	no-sdio;
+	sd-uhs-sdr50;
+	sd-uhs-sdr104;
+	vmmc-supply = <&mt6357_vmch_reg>;
+	vqmmc-supply = <&mt6357_vmc_reg>;
+	status = "okay";
+};
+
 &mt6357_pmic {
 	interrupt-parent = <&pio>;
 	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
@@ -353,7 +372,6 @@
 		io-channel-names = "voltage";
 		shunt-resistor-micro-ohms = <10000>;
 		monitored-battery = <&battery>;
-		power-supplies = <&charger>;
 	};
 
 	/* Holding the power key restarts a phone that hangs. */
@@ -361,6 +379,15 @@
 		mediatek,long-press-mode = <1>;
 		power-off-time-sec = <1>;
 	};
+};
+
+/* The card slot runs at 3.0 V, as in the stock kernel. */
+&mt6357_vmc_reg {
+	regulator-max-microvolt = <3000000>;
+};
+
+&mt6357_vmch_reg {
+	regulator-max-microvolt = <3000000>;
 };
 
 &mt6357_vdram_reg {
@@ -464,6 +491,30 @@
 			pinmux = <PINMUX_GPIO133__FUNC_AUX1_MSDC0_RSTB>;
 			drive-strength = <3>;
 			bias-pull-down = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+
+	mmc1_pins: mmc1-pins {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO30__FUNC_MSDC1_CMD>,
+				 <PINMUX_GPIO31__FUNC_MSDC1_DAT3>,
+				 <PINMUX_GPIO32__FUNC_MSDC1_DAT0>,
+				 <PINMUX_GPIO33__FUNC_MSDC1_DAT2>,
+				 <PINMUX_GPIO34__FUNC_MSDC1_DAT1>;
+			input-enable;
+			drive-strength = <4>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+
+		pins-clk {
+			pinmux = <PINMUX_GPIO29__FUNC_MSDC1_CLK>;
+			drive-strength = <7>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-insert {
+			pinmux = <PINMUX_GPIO1__FUNC_GPIO1>;
+			bias-pull-up;
 		};
 	};
 
