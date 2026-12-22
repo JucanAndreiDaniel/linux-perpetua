@@ -228,6 +228,12 @@
 #define CLK_IFR_PMIC_AP			64
 #define CLK_IFR_NR_CLK			65
 
+/* MCUCFG */
+#define CLK_MCU_MP0_SEL			0
+#define CLK_MCU_MP1_SEL			1
+#define CLK_MCU_BUS_SEL			2
+#define CLK_MCU_NR_CLK			3
+
 /* AUDIO */
 #define CLK_AUDIO_AFE			0
 #define CLK_AUDIO_22M			1
