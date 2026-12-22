@@ -627,6 +627,34 @@ static const struct mtk_gate ifr_clks[] = {
 	GATE_IFR5(CLK_IFR_CCIF3_MD, "ifr_ccif3_md", "axi_ck", 21),
 };
 
+/* The dividers have gates: a CPU must not switch to one that is off. */
+static const char * const mcu_mp0_parents[] = {
+	"clk26m",
+	"armpll_l",
+	"arm_div_pll1_en",
+	"arm_div_pll2_en"
+};
+
+static const char * const mcu_mp1_parents[] = {
+	"clk26m",
+	"armpll",
+	"arm_div_pll1_en",
+	"arm_div_pll2_en"
+};
+
+static const char * const mcu_bus_parents[] = {
+	"clk26m",
+	"ccipll",
+	"arm_div_pll1_en",
+	"arm_div_pll2_en"
+};
+
+static const struct mtk_composite mcu_muxes[] = {
+	MUX(CLK_MCU_MP0_SEL, "mcu_mp0_sel", mcu_mp0_parents, 0x7a0, 9, 2),
+	MUX(CLK_MCU_MP1_SEL, "mcu_mp1_sel", mcu_mp1_parents, 0x7a4, 9, 2),
+	MUX(CLK_MCU_BUS_SEL, "mcu_bus_sel", mcu_bus_parents, 0x7c0, 9, 2),
+};
+
 /* additional CCF control for mipi26M race condition(disp/camera) */
 static const struct mtk_gate_regs apmixed_cg_regs = {
 	.set_ofs = 0x14,
@@ -825,6 +853,39 @@ static int clk_mt6765_ifr_probe(struct platform_device *pdev)
 	return r;
 }
 
+static int clk_mt6765_mcu_probe(struct platform_device *pdev)
+{
+	struct device_node *node = pdev->dev.of_node;
+	struct clk_hw_onecell_data *clk_data;
+	void __iomem *base;
+	int r;
+
+	base = devm_platform_ioremap_resource(pdev, 0);
+	if (IS_ERR(base))
+		return PTR_ERR(base);
+
+	clk_data = mtk_alloc_clk_data(CLK_MCU_NR_CLK);
+	if (!clk_data)
+		return -ENOMEM;
+
+	r = mtk_clk_register_composites(&pdev->dev, mcu_muxes, ARRAY_SIZE(mcu_muxes),
+					base, &mt6765_clk_lock, clk_data);
+	if (r)
+		goto err_free;
+
+	r = of_clk_add_hw_provider(node, of_clk_hw_onecell_get, clk_data);
+	if (r)
+		goto err_unregister;
+
+	return 0;
+
+err_unregister:
+	mtk_clk_unregister_composites(mcu_muxes, ARRAY_SIZE(mcu_muxes), clk_data);
+err_free:
+	mtk_free_clk_data(clk_data);
+	return r;
+}
+
 static const struct of_device_id of_match_clk_mt6765[] = {
 	{
 		.compatible = "mediatek,mt6765-apmixedsys",
@@ -835,6 +896,9 @@ static const struct of_device_id of_match_clk_mt6765[] = {
 	}, {
 		.compatible = "mediatek,mt6765-infracfg",
 		.data = clk_mt6765_ifr_probe,
+	}, {
+		.compatible = "mediatek,mt6765-mcucfg",
+		.data = clk_mt6765_mcu_probe,
 	}, {
 		/* sentinel */
 	}
