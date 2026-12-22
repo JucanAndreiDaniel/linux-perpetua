@@ -71,6 +71,15 @@ config MTK_REGULATOR_COUPLER
 	default ARCH_MEDIATEK
 	depends on REGULATOR
 
+config MTK_MCDI
+	bool "MediaTek MT6765 CPU power-down handshake"
+	depends on ARM_PSCI_CPUIDLE
+	default ARCH_MEDIATEK
+	help
+	  The firmware that switches off idle CPUs of the MT6765 waits for this
+	  driver. Say yes on this SoC: without it the CPUs do not come back from
+	  their idle states.
+
 config MTK_MMSYS
 	tristate "MediaTek MMSYS Support"
 	default ARCH_MEDIATEK
