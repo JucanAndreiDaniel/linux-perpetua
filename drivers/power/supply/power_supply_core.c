@@ -218,10 +218,39 @@ static int power_supply_check_supplies_by_name(struct power_supply *psy)
 	return 0;
 }
 
+struct psy_supplies_data {
+	struct power_supply *psy;
+	size_t max;
+};
+
+/* A device can register several power supplies with one firmware node. */
+static int __power_supply_count_supplies(struct power_supply *epsy, void *data)
+{
+	struct psy_supplies_data *supplies = data;
+	struct fwnode_handle *np;
+	int i;
+
+	for (i = 0; ; i++) {
+		np = fwnode_find_reference(supplies->psy->dev.fwnode,
+					   "power-supplies", i);
+		if (IS_ERR(np))
+			break;
+
+		fwnode_handle_put(np);
+		if (np == epsy->dev.fwnode) {
+			supplies->max++;
+			break;
+		}
+	}
+
+	return 0;
+}
+
 static int __power_supply_populate_supplied_from(struct power_supply *epsy,
 						 void *data)
 {
-	struct power_supply *psy = data;
+	struct psy_supplies_data *supplies = data;
+	struct power_supply *psy = supplies->psy;
 	struct fwnode_handle *np;
 	const char *name;
 	int i = 0;
@@ -231,7 +260,7 @@ static int __power_supply_populate_supplied_from(struct power_supply *epsy,
 		if (IS_ERR(np))
 			break;
 
-		if (np == epsy->dev.fwnode) {
+		if (np == epsy->dev.fwnode && psy->num_supplies < supplies->max) {
 			name = devm_kstrdup_const(&psy->dev, epsy->desc->name,
 						  GFP_KERNEL);
 			if (!name) {
@@ -240,8 +269,7 @@ static int __power_supply_populate_supplied_from(struct power_supply *epsy,
 			}
 			dev_dbg(&psy->dev, "%s: Found supply : %s\n",
 				psy->desc->name, epsy->desc->name);
-			psy->supplied_from[i - 1] = name;
-			psy->num_supplies++;
+			psy->supplied_from[psy->num_supplies++] = name;
 			fwnode_handle_put(np);
 			break;
 		}
@@ -253,9 +281,19 @@ static int __power_supply_populate_supplied_from(struct power_supply *epsy,
 
 static int power_supply_populate_supplied_from(struct power_supply *psy)
 {
+	struct psy_supplies_data supplies = { .psy = psy };
 	int error;
 
-	error = power_supply_for_each_psy(psy, __power_supply_populate_supplied_from);
+	power_supply_for_each_psy(&supplies, __power_supply_count_supplies);
+
+	/* All supplies found, allocate char * array for filling */
+	psy->supplied_from = devm_kcalloc(&psy->dev, supplies.max,
+					  sizeof(*psy->supplied_from),
+					  GFP_KERNEL);
+	if (!psy->supplied_from)
+		return -ENOMEM;
+
+	error = power_supply_for_each_psy(&supplies, __power_supply_populate_supplied_from);
 
 	dev_dbg(&psy->dev, "%s %d\n", __func__, error);
 
@@ -324,13 +362,6 @@ static int power_supply_check_supplies(struct power_supply *psy)
 	/* Fall back to the name-based property if no references were specified. */
 	if (!cnt)
 		return power_supply_check_supplies_by_name(psy);
-
-	/* All supplies found, allocate char * array for filling */
-	psy->supplied_from = devm_kcalloc(&psy->dev,
-					  cnt, sizeof(*psy->supplied_from),
-					  GFP_KERNEL);
-	if (!psy->supplied_from)
-		return -ENOMEM;
 
 	return power_supply_populate_supplied_from(psy);
 }
