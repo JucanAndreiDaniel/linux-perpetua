@@ -1174,6 +1174,9 @@
 			clocks = <&topckgen CLK_TOP_MFG_SEL>, <&clk26m>,
 				 <&topckgen CLK_TOP_MFGPLL>;
 			clock-names = "core", "mem", "sys";
+			/* The fastest rate of the vendor kernel at the 0.8 V of VCORE */
+			assigned-clocks = <&apmixed CLK_APMIXED_MFGPLL>;
+			assigned-clock-rates = <650000000>;
 			power-domains = <&spm MT6765_POWER_DOMAIN_MFG>,
 					<&spm MT6765_POWER_DOMAIN_MFG_CORE0>;
 			power-domain-names = "a", "b";
