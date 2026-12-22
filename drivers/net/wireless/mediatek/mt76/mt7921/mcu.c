@@ -127,27 +127,27 @@ mt7921_mcu_legacy_set_ps_profile(struct mt792x_dev *dev,
 
 #ifdef CONFIG_PM
 
-struct mt7921_legacy_ipv4_addr {
+struct mt76_legacy_ipv4_addr {
 	__be32 ip;
 	__be32 mask;
 } __packed;
 
-struct mt7921_legacy_ipv4_list {
+struct mt76_legacy_ipv4_list {
 	u8 bss_idx;
 	u8 addr_count;
 	u8 version;
 	u8 rsv;
-	struct mt7921_legacy_ipv4_addr addrs[IEEE80211_BSS_ARP_ADDR_LIST_LEN];
+	struct mt76_legacy_ipv4_addr addrs[IEEE80211_BSS_ARP_ADDR_LIST_LEN];
 } __packed;
 
-struct mt7921_legacy_ipv6_list {
+struct mt76_legacy_ipv6_list {
 	u8 bss_idx;
 	u8 addr_count;
 	u8 rsv[2];
 	struct in6_addr addrs[IEEE80211_BSS_ARP_ADDR_LIST_LEN];
 } __packed;
 
-struct mt7921_legacy_gtk_rekey {
+struct mt76_legacy_gtk_rekey {
 	u8 kek[NL80211_KEK_LEN];
 	u8 kck[NL80211_KCK_LEN];
 	u8 replay_ctr[NL80211_REPLAY_CTR_LEN];
@@ -162,7 +162,7 @@ struct mt7921_legacy_gtk_rekey {
 	__le32 mgmt_group_cipher;
 } __packed;
 
-struct mt7921_legacy_suspend_mode {
+struct mt76_legacy_suspend_mode {
 	u8 bss_idx;
 	u8 enable;
 	u8 mdtim;
@@ -170,8 +170,8 @@ struct mt7921_legacy_suspend_mode {
 	u8 rsv[64];
 } __packed;
 
-static_assert(sizeof(struct mt7921_legacy_gtk_rekey) == 64);
-static_assert(sizeof(struct mt7921_legacy_suspend_mode) == 68);
+static_assert(sizeof(struct mt76_legacy_gtk_rekey) == 64);
+static_assert(sizeof(struct mt76_legacy_suspend_mode) == 68);
 
 static void
 mt7921_mcu_legacy_rekey_key_iter(struct ieee80211_hw *hw,
@@ -180,7 +180,7 @@ mt7921_mcu_legacy_rekey_key_iter(struct ieee80211_hw *hw,
 				 struct ieee80211_key_conf *key,
 				 void *data)
 {
-	struct mt7921_legacy_gtk_rekey *req = data;
+	struct mt76_legacy_gtk_rekey *req = data;
 	u32 cipher;
 
 	if (key->cipher == WLAN_CIPHER_SUITE_TKIP)
@@ -206,7 +206,7 @@ mt7921_mcu_legacy_set_gtk_rekey(struct mt792x_dev *dev,
 				struct ieee80211_vif *vif, bool suspend)
 {
 	struct mt792x_vif *mvif = (struct mt792x_vif *)vif->drv_priv;
-	struct mt7921_legacy_gtk_rekey req = {
+	struct mt76_legacy_gtk_rekey req = {
 		.bss_idx = mvif->bss_conf.mt76.idx,
 		.rekey_mode = suspend ? 0 : 1,
 	};
@@ -239,11 +239,11 @@ mt7921_mcu_legacy_set_ip_addrs(struct mt792x_dev *dev,
 			       struct ieee80211_vif *vif, bool suspend)
 {
 	struct mt792x_vif *mvif = (struct mt792x_vif *)vif->drv_priv;
-	struct mt7921_legacy_ipv4_list req = {
+	struct mt76_legacy_ipv4_list req = {
 		.bss_idx = mvif->bss_conf.mt76.idx,
 		.version = 1,
 	};
-	size_t len = offsetof(struct mt7921_legacy_ipv4_list, addrs);
+	size_t len = offsetof(struct mt76_legacy_ipv4_list, addrs);
 	u8 i, cnt = 0;
 
 	if (suspend) {
@@ -265,10 +265,10 @@ mt7921_mcu_legacy_set_ipv6_addrs(struct mt792x_dev *dev,
 				 struct ieee80211_vif *vif, bool suspend)
 {
 	struct mt792x_vif *mvif = (struct mt792x_vif *)vif->drv_priv;
-	struct mt7921_legacy_ipv6_list req = {
+	struct mt76_legacy_ipv6_list req = {
 		.bss_idx = mvif->bss_conf.mt76.idx,
 	};
-	size_t len = offsetof(struct mt7921_legacy_ipv6_list, addrs);
+	size_t len = offsetof(struct mt76_legacy_ipv6_list, addrs);
 
 	if (suspend) {
 		spin_lock_bh(&dev->mt76.lock);
@@ -291,7 +291,7 @@ mt7921_mcu_legacy_set_suspend_mode(struct mt792x_dev *dev,
 				   struct ieee80211_vif *vif, bool suspend)
 {
 	struct mt792x_vif *mvif = (struct mt792x_vif *)vif->drv_priv;
-	struct mt7921_legacy_suspend_mode req = {
+	struct mt76_legacy_suspend_mode req = {
 		.bss_idx = mvif->bss_conf.mt76.idx,
 		.enable = suspend ? 1 : 0,
 		.mdtim = 1,
@@ -406,10 +406,10 @@ mt7921_mcu_uni_roc_event(struct mt792x_dev *dev, struct sk_buff *skb)
 static void
 mt7921_mcu_roc_event(struct mt792x_dev *dev, struct sk_buff *skb)
 {
-	struct mt7921_legacy_roc *grant;
+	struct mt76_legacy_roc *grant;
 
 	skb_pull(skb, sizeof(struct mt76_connac2_mcu_rxd));
-	grant = (struct mt7921_legacy_roc *)skb->data;
+	grant = (struct mt76_legacy_roc *)skb->data;
 
 	mt7921_mcu_roc_granted(dev, grant->req_type,
 			       le32_to_cpu(grant->max_interval));
@@ -1140,16 +1140,16 @@ int mt7921_mcu_set_roc(struct mt792x_phy *phy, struct mt792x_vif *vif,
 	}
 
 	if (dev->fw_legacy_cmd) {
-		struct mt7921_legacy_roc legacy = {
+		struct mt76_legacy_roc legacy = {
 			.bss_idx = req.roc.bss_idx,
 			.token = token_id,
-			.action = MT7921_LEGACY_ROC_ACQUIRE,
+			.action = MT76_LEGACY_ROC_ACQUIRE,
 			.primary_chan = chan->hw_value,
 			.sco = req.roc.sco,
 			.band = req.roc.band,
 			.center_chan = center_ch,
 			.req_type = type,
-			.dbdc_band = MT7921_LEGACY_DBDC_AUTO,
+			.dbdc_band = MT76_LEGACY_DBDC_AUTO,
 			.max_interval = cpu_to_le32(duration),
 		};
 
@@ -1188,11 +1188,11 @@ int mt7921_mcu_abort_roc(struct mt792x_phy *phy, struct mt792x_vif *vif,
 	};
 
 	if (dev->fw_legacy_cmd) {
-		struct mt7921_legacy_roc legacy = {
+		struct mt76_legacy_roc legacy = {
 			.bss_idx = vif->bss_conf.mt76.idx,
 			.token = token_id,
-			.action = MT7921_LEGACY_ROC_ABORT,
-			.dbdc_band = MT7921_LEGACY_DBDC_AUTO,
+			.action = MT76_LEGACY_ROC_ABORT,
+			.dbdc_band = MT76_LEGACY_DBDC_AUTO,
 		};
 
 		return mt76_mcu_send_msg(&dev->mt76, MCU_CE_CMD(SET_ROC),
@@ -1442,16 +1442,16 @@ static u8 mt7921_mcu_legacy_phy_types(struct ieee80211_sta *sta,
 	u8 types = 0;
 
 	if (rates & GENMASK(5, 0))
-		types |= MT7921_LEGACY_PHY_HR_DSSS;
+		types |= MT76_LEGACY_PHY_HR_DSSS;
 	if (rates & GENMASK(13, 6))
-		types |= band == NL80211_BAND_2GHZ ? MT7921_LEGACY_PHY_ERP :
-						     MT7921_LEGACY_PHY_OFDM;
+		types |= band == NL80211_BAND_2GHZ ? MT76_LEGACY_PHY_ERP :
+						     MT76_LEGACY_PHY_OFDM;
 	if (sta->deflink.ht_cap.ht_supported)
-		types |= MT7921_LEGACY_PHY_HT;
+		types |= MT76_LEGACY_PHY_HT;
 	if (sta->deflink.vht_cap.vht_supported)
-		types |= MT7921_LEGACY_PHY_VHT;
+		types |= MT76_LEGACY_PHY_VHT;
 	if (sta->deflink.he_cap.has_he)
-		types |= MT7921_LEGACY_PHY_HE;
+		types |= MT76_LEGACY_PHY_HE;
 
 	return types;
 }
@@ -1467,15 +1467,15 @@ mt7921_mcu_legacy_set_bss_info(struct mt792x_dev *dev,
 	struct ieee80211_channel *chan = chandef->chan;
 	struct ieee80211_supported_band *sband;
 	u8 nss = hweight8(dev->mphy.antenna_mask);
-	struct mt7921_legacy_bss_info req = {
+	struct mt76_legacy_bss_info req = {
 		.bss_idx = mvif->bss_conf.mt76.idx,
-		.conn_state = connected ? MT7921_LEGACY_CONNECTED :
-					  MT7921_LEGACY_DISCONNECTED,
+		.conn_state = connected ? MT76_LEGACY_CONNECTED :
+					  MT76_LEGACY_DISCONNECTED,
 		.ssid_len = vif->cfg.ssid_len,
 		.qos = conf->qos,
-		.ap_sta_idx = MT7921_LEGACY_STA_REC_NONE,
+		.ap_sta_idx = MT76_LEGACY_STA_REC_NONE,
 		.bmc_wlan_idx = mvif->sta.deflink.wcid.idx,
-		.dbdc_band = MT7921_LEGACY_DBDC_AUTO,
+		.dbdc_band = MT76_LEGACY_DBDC_AUTO,
 		.wmm_idx = mvif->bss_conf.mt76.wmm_idx,
 		.nss = nss,
 		.rlm = {
@@ -1514,11 +1514,11 @@ mt7921_mcu_legacy_set_bss_info(struct mt792x_dev *dev,
 	}
 
 	if (chan->band == NL80211_BAND_2GHZ) {
-		req.fixed_rate = cpu_to_le16(MT7921_LEGACY_RATE_CCK_1M);
-		req.nonht_basic_phy = ilog2(MT7921_LEGACY_PHY_ERP);
+		req.fixed_rate = cpu_to_le16(MT76_LEGACY_RATE_CCK_1M);
+		req.nonht_basic_phy = ilog2(MT76_LEGACY_PHY_ERP);
 	} else {
-		req.fixed_rate = cpu_to_le16(MT7921_LEGACY_RATE_OFDM_6M);
-		req.nonht_basic_phy = ilog2(MT7921_LEGACY_PHY_OFDM);
+		req.fixed_rate = cpu_to_le16(MT76_LEGACY_RATE_OFDM_6M);
+		req.nonht_basic_phy = ilog2(MT76_LEGACY_PHY_OFDM);
 	}
 
 	if (chandef->width != NL80211_CHAN_WIDTH_20_NOHT &&
@@ -1569,10 +1569,10 @@ mt7921_mcu_legacy_set_bss_info(struct mt792x_dev *dev,
 	return mt7921_mcu_set_bss_pm(dev, vif, true);
 }
 
-static_assert(sizeof(struct mt7921_legacy_bss_info) == 116);
-static_assert(sizeof(struct mt7921_legacy_sta_rec) == 204);
-static_assert(sizeof(struct mt7921_legacy_key) == 64);
-static_assert(sizeof(struct mt7921_legacy_roc) == 24);
+static_assert(sizeof(struct mt76_legacy_bss_info) == 116);
+static_assert(sizeof(struct mt76_legacy_sta_rec) == 204);
+static_assert(sizeof(struct mt76_legacy_key) == 64);
+static_assert(sizeof(struct mt76_legacy_roc) == 24);
 
 static int
 mt7921_mcu_legacy_sta_update(struct mt792x_dev *dev, struct ieee80211_sta *sta,
@@ -1584,7 +1584,7 @@ mt7921_mcu_legacy_sta_update(struct mt792x_dev *dev, struct ieee80211_sta *sta,
 	struct ieee80211_sta_vht_cap *vht = &sta->deflink.vht_cap;
 	struct ieee80211_sta_ht_cap *ht = &sta->deflink.ht_cap;
 	struct ieee80211_sta_he_cap *he = &sta->deflink.he_cap;
-	struct mt7921_legacy_sta_rec req = {};
+	struct mt76_legacy_sta_rec req = {};
 	struct ieee80211_supported_band *sband;
 	struct mt76_wcid *wcid;
 	bool wait_resp = state == MT76_STA_INFO_STATE_ASSOC;
@@ -1593,7 +1593,7 @@ mt7921_mcu_legacy_sta_update(struct mt792x_dev *dev, struct ieee80211_sta *sta,
 
 	wcid = &((struct mt792x_sta *)sta->drv_priv)->deflink.wcid;
 	if (!enable) {
-		struct mt7921_legacy_sta_remove rm = {
+		struct mt76_legacy_sta_remove rm = {
 			.sta_idx = wcid->idx,
 			.bss_idx = mvif->bss_conf.mt76.idx,
 		};
@@ -1615,7 +1615,7 @@ mt7921_mcu_legacy_sta_update(struct mt792x_dev *dev, struct ieee80211_sta *sta,
 	rates = mt7921_mcu_legacy_rates(sband, sta->deflink.supp_rates[band]);
 
 	req.sta_idx = wcid->idx;
-	req.sta_type = MT7921_LEGACY_STA_TYPE_AP;
+	req.sta_type = MT76_LEGACY_STA_TYPE_AP;
 	ether_addr_copy(req.addr, sta->addr);
 	req.aid = cpu_to_le16(vif->cfg.aid);
 	req.listen_interval = cpu_to_le16(dev->mphy.hw->conf.listen_interval);
@@ -1628,15 +1628,15 @@ mt7921_mcu_legacy_sta_update(struct mt792x_dev *dev, struct ieee80211_sta *sta,
 	req.qos = sta->wme;
 	req.uapsd = !!sta->uapsd_queues;
 	req.state = state == MT76_STA_INFO_STATE_NONE ?
-		    MT7921_LEGACY_STA_STATE_1 : MT7921_LEGACY_STA_STATE_3;
+		    MT76_LEGACY_STA_STATE_1 : MT76_LEGACY_STA_STATE_3;
 	req.version = 1;
 	req.rcpi = to_rcpi(-ewma_rssi_read(&mvif->bss_conf.rssi));
 	req.need_resp = wait_resp;
 	req.wlan_idx = wcid->idx;
-	req.bmc_wlan_idx = MT7921_LEGACY_WTBL_NONE;
+	req.bmc_wlan_idx = MT76_LEGACY_WTBL_NONE;
 	req.fixed_rate = cpu_to_le16(band == NL80211_BAND_2GHZ ?
-				     MT7921_LEGACY_RATE_CCK_1M :
-				     MT7921_LEGACY_RATE_OFDM_6M);
+				     MT76_LEGACY_RATE_CCK_1M :
+				     MT76_LEGACY_RATE_OFDM_6M);
 	req.pfmu_id = cpu_to_le16(0xffff);
 
 	if (ht->ht_supported) {
@@ -1688,7 +1688,7 @@ mt7921_mcu_legacy_add_key(struct mt792x_dev *dev, struct ieee80211_vif *vif,
 {
 	struct mt792x_vif *mvif = (struct mt792x_vif *)vif->drv_priv;
 	bool pairwise = key->flags & IEEE80211_KEY_FLAG_PAIRWISE;
-	struct mt7921_legacy_key req = {
+	struct mt76_legacy_key req = {
 		.add = cmd == SET_KEY,
 		.tx_key = pairwise,
 		.pairwise = pairwise,
@@ -1700,19 +1700,19 @@ mt7921_mcu_legacy_add_key(struct mt792x_dev *dev, struct ieee80211_vif *vif,
 
 	switch (key->cipher) {
 	case WLAN_CIPHER_SUITE_TKIP:
-		req.cipher = MT7921_LEGACY_CIPHER_TKIP;
+		req.cipher = MT76_LEGACY_CIPHER_TKIP;
 		break;
 	case WLAN_CIPHER_SUITE_CCMP:
-		req.cipher = MT7921_LEGACY_CIPHER_CCMP;
+		req.cipher = MT76_LEGACY_CIPHER_CCMP;
 		break;
 	case WLAN_CIPHER_SUITE_CCMP_256:
-		req.cipher = MT7921_LEGACY_CIPHER_CCMP_256;
+		req.cipher = MT76_LEGACY_CIPHER_CCMP_256;
 		break;
 	case WLAN_CIPHER_SUITE_GCMP:
-		req.cipher = MT7921_LEGACY_CIPHER_GCMP;
+		req.cipher = MT76_LEGACY_CIPHER_GCMP;
 		break;
 	case WLAN_CIPHER_SUITE_GCMP_256:
-		req.cipher = MT7921_LEGACY_CIPHER_GCMP_256;
+		req.cipher = MT76_LEGACY_CIPHER_GCMP_256;
 		break;
 	default:
 		return -EOPNOTSUPP;
