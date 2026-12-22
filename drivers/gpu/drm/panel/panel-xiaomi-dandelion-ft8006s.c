@@ -30,6 +30,12 @@ struct ft8006s {
 	struct regulator_bulk_data *supplies;
 	struct gpio_desc *reset_gpio;
 	struct gpio_desc *backlight_gpio;
+	/*
+	 * Blanking keeps the panel powered and out of reset, as the stock
+	 * kernel does: the touch controller, part of the same chip, then waits
+	 * for a double tap. Shutdown and removal cut the power.
+	 */
+	bool retained, shutting_down;
 };
 
 static const struct regulator_bulk_data ft8006s_supplies[] = {
@@ -42,15 +48,25 @@ static inline struct ft8006s *to_ft8006s(struct drm_panel *panel)
 	return container_of(panel, struct ft8006s, panel);
 }
 
+static void ft8006s_power_off(struct ft8006s *ctx)
+{
+	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
+	regulator_bulk_disable(ARRAY_SIZE(ft8006s_supplies), ctx->supplies);
+	ctx->retained = false;
+}
+
 static int ft8006s_prepare(struct drm_panel *panel)
 {
 	struct ft8006s *ctx = to_ft8006s(panel);
 	struct mipi_dsi_multi_context dsi_ctx = { .dsi = ctx->dsi };
 	int ret;
 
-	ret = regulator_bulk_enable(ARRAY_SIZE(ft8006s_supplies), ctx->supplies);
-	if (ret)
-		return ret;
+	if (!ctx->retained) {
+		ret = regulator_bulk_enable(ARRAY_SIZE(ft8006s_supplies), ctx->supplies);
+		if (ret)
+			return ret;
+	}
+	ctx->retained = false;
 
 	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
 	usleep_range(5000, 6000);
@@ -71,10 +87,8 @@ static int ft8006s_prepare(struct drm_panel *panel)
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_CONTROL_DISPLAY, 0x2c);
 	mipi_dsi_dcs_write_seq_multi(&dsi_ctx, MIPI_DCS_WRITE_POWER_SAVE, 0x00);
 
-	if (dsi_ctx.accum_err) {
-		gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-		regulator_bulk_disable(ARRAY_SIZE(ft8006s_supplies), ctx->supplies);
-	}
+	if (dsi_ctx.accum_err)
+		ft8006s_power_off(ctx);
 
 	return dsi_ctx.accum_err;
 }
@@ -96,8 +110,12 @@ static int ft8006s_unprepare(struct drm_panel *panel)
 {
 	struct ft8006s *ctx = to_ft8006s(panel);
 
-	gpiod_set_value_cansleep(ctx->reset_gpio, 1);
-	return regulator_bulk_disable(ARRAY_SIZE(ft8006s_supplies), ctx->supplies);
+	if (ctx->shutting_down)
+		ft8006s_power_off(ctx);
+	else
+		ctx->retained = true;
+
+	return 0;
 }
 
 static const struct drm_display_mode ft8006s_mode = {
@@ -212,8 +230,21 @@ static void ft8006s_remove(struct mipi_dsi_device *dsi)
 {
 	struct ft8006s *ctx = mipi_dsi_get_drvdata(dsi);
 
+	ctx->shutting_down = true;
 	mipi_dsi_detach(dsi);
 	drm_panel_remove(&ctx->panel);
+	if (ctx->retained)
+		ft8006s_power_off(ctx);
+}
+
+static void ft8006s_shutdown(struct mipi_dsi_device *dsi)
+{
+	struct ft8006s *ctx = mipi_dsi_get_drvdata(dsi);
+
+	/* The display controller, shut down later, unprepares a lit panel */
+	ctx->shutting_down = true;
+	if (ctx->retained)
+		ft8006s_power_off(ctx);
 }
 
 static const struct of_device_id ft8006s_of_match[] = {
@@ -225,6 +256,7 @@ MODULE_DEVICE_TABLE(of, ft8006s_of_match);
 static struct mipi_dsi_driver ft8006s_driver = {
 	.probe = ft8006s_probe,
 	.remove = ft8006s_remove,
+	.shutdown = ft8006s_shutdown,
 	.driver = {
 		.name = "panel-xiaomi-dandelion-ft8006s",
 		.of_match_table = ft8006s_of_match,
