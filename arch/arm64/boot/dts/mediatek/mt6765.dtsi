@@ -706,6 +706,19 @@
 					#power-domain-cells = <0>;
 				};
 
+				power-domain@MT6765_POWER_DOMAIN_CAM {
+					reg = <MT6765_POWER_DOMAIN_CAM>;
+					clocks = <&topckgen CLK_TOP_MM_SEL>,
+						 <&camsys CLK_CAM_LARB3>,
+						 <&camsys CLK_CAM_DFP_VAD>,
+						 <&camsys CLK_CAM>,
+						 <&camsys CLK_CAM_CCU>,
+						 <&mmsys CLK_MM_SMI_CAM>;
+					clock-names = "cam", "cam-0", "cam-1",
+						      "cam-2", "cam-3", "cam-4";
+					#power-domain-cells = <0>;
+				};
+
 				mfg_async: power-domain@MT6765_POWER_DOMAIN_MFG_ASYNC {
 					reg = <MT6765_POWER_DOMAIN_MFG_ASYNC>;
 					#address-cells = <1>;
@@ -1173,6 +1186,26 @@
 			status = "disabled";
 		};
 
+		csi1_rx: phy@11c12000 {
+			compatible = "mediatek,mt6765-csi-rx",
+				     "mediatek,mt8365-csi-rx";
+			reg = <0 0x11c12000 0 0x2000>;
+			phy-type = <PHY_TYPE_DPHY>;
+			num-lanes = <4>;
+			#phy-cells = <0>;
+			status = "disabled";
+		};
+
+		csi2_rx: phy@11c14000 {
+			compatible = "mediatek,mt6765-csi-rx",
+				     "mediatek,mt8365-csi-rx";
+			reg = <0 0x11c14000 0 0x2000>;
+			phy-type = <PHY_TYPE_DPHY>;
+			num-lanes = <4>;
+			#phy-cells = <0>;
+			status = "disabled";
+		};
+
 		efuse: efuse@11c50000 {
 			compatible = "mediatek,mt6765-efuse", "mediatek,efuse";
 			reg = <0 0x11c50000 0 0x1000>;
@@ -1348,6 +1381,53 @@
 			phys = <&mipi_tx0>;
 			phy-names = "dphy";
 			status = "disabled";
+		};
+
+		camsys: clock-controller@1a000000 {
+			compatible = "mediatek,mt6765-camsys", "syscon";
+			reg = <0 0x1a000000 0 0x1000>;
+			#clock-cells = <1>;
+		};
+
+		camera: camera-capture@1a040000 {
+			compatible = "mediatek,mt6765-camera-capture";
+			reg = <0 0x1a040000 0 0x8000>,
+			      <0 0x1a050000 0 0x4000>,
+			      <0 0x1a002000 0 0x1000>;
+			reg-names = "seninf", "camsv", "larb";
+			interrupts = <GIC_SPI 243 IRQ_TYPE_LEVEL_LOW>,
+				     <GIC_SPI 244 IRQ_TYPE_LEVEL_LOW>,
+				     <GIC_SPI 241 IRQ_TYPE_LEVEL_LOW>;
+			interrupt-names = "camsv1", "camsv2", "camsv3";
+			clocks = <&topckgen CLK_TOP_SENINF_SEL>,
+				 <&topckgen CLK_TOP_MM_SEL>,
+				 <&topckgen CLK_TOP_MMPLL>,
+				 <&camsys CLK_CAM_SENINF>,
+				 <&camsys CLK_CAMTG>,
+				 <&camsys CLK_CAMSV0>,
+				 <&camsys CLK_CAMSV1>,
+				 <&camsys CLK_CAMSV2>;
+			clock-names = "seninf", "mm", "mm-fast", "seninf-cg",
+				      "camtg", "camsv1", "camsv2", "camsv3";
+			power-domains = <&spm MT6765_POWER_DOMAIN_CAM>;
+			status = "disabled";
+
+			ports {
+				#address-cells = <1>;
+				#size-cells = <0>;
+
+				csi0_port: port@0 {
+					reg = <0>;
+				};
+
+				csi1_port: port@1 {
+					reg = <1>;
+				};
+
+				csi2_port: port@2 {
+					reg = <2>;
+				};
+			};
 		};
 
 		consys: syscon@18000000 {
