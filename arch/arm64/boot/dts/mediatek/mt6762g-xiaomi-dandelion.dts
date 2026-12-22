@@ -503,6 +503,7 @@
 		spi-max-frequency = <9600000>;
 		touchscreen-size-x = <720>;
 		touchscreen-size-y = <1600>;
+		wakeup-source;
 	};
 };
 
