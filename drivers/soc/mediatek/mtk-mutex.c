@@ -91,6 +91,16 @@
 #define MT8192_MUTEX_MOD_DISP_OVL2_2L		16
 #define MT8192_MUTEX_MOD_DISP_RDMA4		17
 
+#define MT6765_MUTEX_MOD_DISP_OVL0		7
+#define MT6765_MUTEX_MOD_DISP_OVL0_2L		8
+#define MT6765_MUTEX_MOD_DISP_RDMA0		9
+#define MT6765_MUTEX_MOD_DISP_WDMA0		10
+#define MT6765_MUTEX_MOD_DISP_COLOR0		11
+#define MT6765_MUTEX_MOD_DISP_CCORR0		12
+#define MT6765_MUTEX_MOD_DISP_AAL0		13
+#define MT6765_MUTEX_MOD_DISP_GAMMA0		14
+#define MT6765_MUTEX_MOD_DISP_DITHER0		15
+
 #define MT8183_MUTEX_MOD_DISP_RDMA0		0
 #define MT8183_MUTEX_MOD_DISP_RDMA1		1
 #define MT8183_MUTEX_MOD_DISP_OVL0		9
@@ -430,6 +440,18 @@ static const u8 mt8173_mutex_mod[DDP_COMPONENT_ID_MAX] = {
 	[DDP_COMPONENT_WDMA1] = MT8173_MUTEX_MOD_DISP_WDMA1,
 };
 
+static const u8 mt6765_mutex_mod[DDP_COMPONENT_ID_MAX] = {
+	[DDP_COMPONENT_AAL0] = MT6765_MUTEX_MOD_DISP_AAL0,
+	[DDP_COMPONENT_CCORR] = MT6765_MUTEX_MOD_DISP_CCORR0,
+	[DDP_COMPONENT_COLOR0] = MT6765_MUTEX_MOD_DISP_COLOR0,
+	[DDP_COMPONENT_DITHER0] = MT6765_MUTEX_MOD_DISP_DITHER0,
+	[DDP_COMPONENT_GAMMA] = MT6765_MUTEX_MOD_DISP_GAMMA0,
+	[DDP_COMPONENT_OVL0] = MT6765_MUTEX_MOD_DISP_OVL0,
+	[DDP_COMPONENT_OVL_2L0] = MT6765_MUTEX_MOD_DISP_OVL0_2L,
+	[DDP_COMPONENT_RDMA0] = MT6765_MUTEX_MOD_DISP_RDMA0,
+	[DDP_COMPONENT_WDMA0] = MT6765_MUTEX_MOD_DISP_WDMA0,
+};
+
 static const u8 mt8183_mutex_mod[DDP_COMPONENT_ID_MAX] = {
 	[DDP_COMPONENT_AAL0] = MT8183_MUTEX_MOD_DISP_AAL0,
 	[DDP_COMPONENT_CCORR] = MT8183_MUTEX_MOD_DISP_CCORR0,
@@ -744,6 +766,14 @@ static const struct mtk_mutex_data mt2712_mutex_driver_data = {
 	.mutex_mod_reg = MT2701_MUTEX0_MOD0,
 	.mutex_mod1_reg = MT2701_MUTEX0_MOD1,
 	.mutex_sof_reg = MT2701_MUTEX0_SOF0,
+};
+
+static const struct mtk_mutex_data mt6765_mutex_driver_data = {
+	.mutex_mod = mt6765_mutex_mod,
+	.mutex_sof = mt8183_mutex_sof,
+	.mutex_mod_reg = MT8183_MUTEX0_MOD0,
+	.mutex_sof_reg = MT8183_MUTEX0_SOF0,
+	.no_clk = true,
 };
 
 static const struct mtk_mutex_data mt6795_mutex_driver_data = {
@@ -1133,6 +1163,7 @@ static int mtk_mutex_probe(struct platform_device *pdev)
 static const struct of_device_id mutex_driver_dt_match[] = {
 	{ .compatible = "mediatek,mt2701-disp-mutex", .data = &mt2701_mutex_driver_data },
 	{ .compatible = "mediatek,mt2712-disp-mutex", .data = &mt2712_mutex_driver_data },
+	{ .compatible = "mediatek,mt6765-disp-mutex", .data = &mt6765_mutex_driver_data },
 	{ .compatible = "mediatek,mt6795-disp-mutex", .data = &mt6795_mutex_driver_data },
 	{ .compatible = "mediatek,mt8167-disp-mutex", .data = &mt8167_mutex_driver_data },
 	{ .compatible = "mediatek,mt8173-disp-mutex", .data = &mt8173_mutex_driver_data },
