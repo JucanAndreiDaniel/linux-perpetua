@@ -1585,7 +1585,7 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 		return ret;
 
 	ret = bq->chip_info->bq256xx_set_vbatreg(bq,
-				bq->chip_info->bq256xx_def_vbatreg);
+				bat_info->constant_charge_voltage_max_uv);
 	if (ret)
 		return ret;
 
