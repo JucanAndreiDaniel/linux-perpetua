@@ -49,7 +49,7 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
 			MT6765_PROT_1(BIT(18)),
 			MT6765_PROT(BIT(14) | BIT(16)),
 		},
-		.caps = MTK_SCPD_KEEP_DEFAULT_OFF,
+		.caps = MTK_SCPD_KEEP_DEFAULT_OFF | MTK_SCPD_ACTIVE_WAKEUP,
 	},
 	[MT6765_POWER_DOMAIN_MM] = {
 		.name = "mm",
