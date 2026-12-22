@@ -19,8 +19,11 @@ description:
 
 properties:
   compatible:
-    enum:
-      - mediatek,mt8365-csi-rx
+    oneOf:
+      - const: mediatek,mt8365-csi-rx
+      - items:
+          - const: mediatek,mt6765-csi-rx
+          - const: mediatek,mt8365-csi-rx
 
   reg:
     maxItems: 1
