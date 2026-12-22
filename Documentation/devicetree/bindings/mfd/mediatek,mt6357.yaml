@@ -60,6 +60,11 @@ properties:
     $ref: /schemas/iio/adc/mediatek,mt6359-auxadc.yaml#
     unevaluatedProperties: false
 
+  battery:
+    type: object
+    $ref: /schemas/power/supply/mediatek,mt6357-battery.yaml#
+    unevaluatedProperties: false
+
   regulators:
     type: object
     $ref: /schemas/regulator/mediatek,mt6357-regulator.yaml
