@@ -233,6 +233,7 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 	struct drm_pvr_create_hwrt_geom_data_args *geom_data_args = &args->geom_data_args;
 	struct pvr_device *pvr_dev = pvr_file->pvr_dev;
 	struct pvr_rt_mtile_info info;
+	u32 parameter_format = 0;
 	int err;
 
 	err = PVR_FEATURE_VALUE(pvr_dev, tile_size_x, &info.tile_size_x);
@@ -247,14 +248,12 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 	info.num_tiles_y = DIV_ROUND_UP(args->height, info.tile_size_y);
 
 	if (PVR_HAS_FEATURE(pvr_dev, simple_parameter_format_version)) {
-		u32 parameter_format;
-
 		err = PVR_FEATURE_VALUE(pvr_dev, simple_parameter_format_version,
 					&parameter_format);
 		if (WARN_ON(err))
 			return err;
 
-		WARN_ON(parameter_format != 2);
+		WARN_ON(parameter_format != 1 && parameter_format != 2);
 
 		/*
 		 * Set up 16 macrotiles with a multiple of 2x2 tiles per macrotile, which is
@@ -268,6 +267,17 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 		info.mtile_y[2] = 0;
 		info.tile_max_x = round_up(info.num_tiles_x, 2) - 1;
 		info.tile_max_y = round_up(info.num_tiles_y, 2) - 1;
+
+		/*
+		 * Version 1 has no macrotile array: the firmware processes one
+		 * macrotile, which has to span the whole render.
+		 */
+		if (parameter_format == 1) {
+			info.mtile_x[0] = info.num_tiles_x;
+			info.mtile_y[0] = info.num_tiles_y;
+			info.tile_max_x = info.num_tiles_x - 1;
+			info.tile_max_y = info.num_tiles_y - 1;
+		}
 	} else {
 		/* Set up 16 macrotiles with a multiple of 4x4 tiles per macrotile. */
 		info.mtile_x[0] = round_up(DIV_ROUND_UP(info.num_tiles_x, 4), 4);
@@ -334,6 +344,13 @@ hwrt_init_common_fw_structure(struct pvr_file *pvr_file,
 	hwrt->common.tpc_size = geom_data_args->tpc_size;
 
 	hwrt->common.rgn_header_size = args->region_header_size;
+	/*
+	 * Mesa passes the number of region headers for version 1 of the
+	 * parameter format; each takes five bytes, and this is in dwords.
+	 */
+	if (parameter_format == 1)
+		hwrt->common.rgn_header_size =
+			DIV_ROUND_UP(args->region_header_size * 5, 4);
 
 	err = pvr_fw_object_create(pvr_dev, sizeof(struct rogue_fwif_hwrtdata_common),
 				   PVR_BO_FW_FLAGS_DEVICE_UNCACHED, hwrtdata_common_init, hwrt,
