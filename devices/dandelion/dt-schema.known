@@ -1,0 +1,4 @@
+# Findings of dt-validate that this device accepts for now; devices/check
+# fails on any other. Every device with a handoff has this one: dt-schema's
+# own chosen.yaml does not know the child, arm/fdt-handoff.yaml describes it.
+chosen: 'fdt-handoff' does not match any of the regexes: '^framebuffer', '^pinctrl-[0-9]+$'

@@ -1,0 +1,5 @@
+# Xiaomi Redmi 9A
+name='Xiaomi Redmi 9A'
+vendor=mediatek
+soc=mt6765
+boot=android-v2
