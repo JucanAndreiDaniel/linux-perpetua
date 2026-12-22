@@ -709,6 +709,15 @@ static const struct mtk_cpufreq_platform_data mt2701_platform_data = {
 	.ccifreq_supported = false,
 };
 
+static const struct mtk_cpufreq_platform_data mt6765_platform_data = {
+	.min_volt_shift = 100000,
+	.max_volt_shift = 350000,
+	.proc_max_volt = 1120000,
+	.sram_min_volt = 850000,
+	.sram_max_volt = 1120000,
+	.ccifreq_supported = false,
+};
+
 static const struct mtk_cpufreq_platform_data mt6877_platform_data = {
 	.min_volt_shift = 100000,
 	.max_volt_shift = 200000,
@@ -774,6 +783,7 @@ static const struct mtk_cpufreq_platform_data mt8516_platform_data = {
 static const struct of_device_id mtk_cpufreq_machines[] __initconst __maybe_unused = {
 	{ .compatible = "mediatek,mt2701", .data = &mt2701_platform_data },
 	{ .compatible = "mediatek,mt2712", .data = &mt2701_platform_data },
+	{ .compatible = "mediatek,mt6765", .data = &mt6765_platform_data },
 	{ .compatible = "mediatek,mt6877", .data = &mt6877_platform_data },
 	{ .compatible = "mediatek,mt7622", .data = &mt7622_platform_data },
 	{ .compatible = "mediatek,mt7623", .data = &mt7623_platform_data },
