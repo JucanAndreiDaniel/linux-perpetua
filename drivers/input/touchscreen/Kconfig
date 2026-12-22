@@ -362,6 +362,23 @@ config TOUCHSCREEN_EGALAX_SERIAL
 	  To compile this driver as a module, choose M here: the
 	  module will be called egalax_ts_serial.
 
+config TOUCHSCREEN_FOCALTECH_FT8006S
+	tristate "FocalTech FT8006S touchscreen support"
+	depends on SPI_MASTER
+	depends on GPIOLIB || COMPILE_TEST
+	depends on DRM || !DRM
+	select CRC_CCITT
+	select FW_LOADER
+	help
+	  Say Y here if you have a touchscreen with the FocalTech FT8006S
+	  in-cell touch and display controller connected over SPI, such as
+	  the one of the Xiaomi Redmi 9A.
+
+	  If unsure, say N.
+
+	  To compile this driver as a module, choose M here: the
+	  module will be called focaltech_ft8006s.
+
 config TOUCHSCREEN_EXC3000
 	tristate "EETI EXC3000 multi-touch panel support"
 	depends on I2C
