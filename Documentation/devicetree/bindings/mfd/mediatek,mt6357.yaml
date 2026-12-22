@@ -55,6 +55,11 @@ properties:
            2100000, 2500000, 2600000, 2700000]
     default: 1700000
 
+  adc:
+    type: object
+    $ref: /schemas/iio/adc/mediatek,mt6359-auxadc.yaml#
+    unevaluatedProperties: false
+
   regulators:
     type: object
     $ref: /schemas/regulator/mediatek,mt6357-regulator.yaml
