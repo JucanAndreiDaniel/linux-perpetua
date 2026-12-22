@@ -1026,6 +1026,60 @@
 			phys = <&u2port PHY_TYPE_USB2>;
 		};
 
+		audsys: clock-controller@11220000 {
+			compatible = "mediatek,mt6765-audsys", "syscon";
+			reg = <0 0x11220000 0 0x1000>;
+			#clock-cells = <1>;
+
+			afe: audio-controller {
+				compatible = "mediatek,mt6765-audio";
+				interrupts = <GIC_SPI 153 IRQ_TYPE_LEVEL_LOW>;
+				clocks = <&audsys CLK_AUDIO_AFE>,
+					 <&audsys CLK_AUDIO_DAC>,
+					 <&audsys CLK_AUDIO_DAC_PREDIS>,
+					 <&audsys CLK_AUDIO_ADC>,
+					 <&audsys CLK_AUDIO_22M>,
+					 <&audsys CLK_AUDIO_APLL_TUNER>,
+					 <&audsys CLK_AUDIO_I2S1_BCLK>,
+					 <&audsys CLK_AUDIO_I2S2_BCLK>,
+					 <&audsys CLK_AUDIO_I2S3_BCLK>,
+					 <&audsys CLK_AUDIO_I2S4_BCLK>,
+					 <&audsys CLK_AUDIO_TML>,
+					 <&infracfg CLK_IFR_AUDIO>,
+					 <&infracfg CLK_IFR_AUDIO_26M_BCLK>,
+					 <&topckgen CLK_TOP_AUDIO_SEL>,
+					 <&topckgen CLK_TOP_AUD_INTBUS_SEL>,
+					 <&topckgen CLK_TOP_SYSPLL1_D4>,
+					 <&topckgen CLK_TOP_AUD_1_SEL>,
+					 <&topckgen CLK_TOP_APLL1>,
+					 <&topckgen CLK_TOP_AUD_ENGEN1_SEL>,
+					 <&topckgen CLK_TOP_APLL1_D8>,
+					 <&clk26m>;
+				clock-names = "aud_afe_clk",
+					      "aud_dac_clk",
+					      "aud_dac_predis_clk",
+					      "aud_adc_clk",
+					      "aud_apll22m_clk",
+					      "aud_apll1_tuner_clk",
+					      "aud_i2s1_bclk_sw",
+					      "aud_i2s2_bclk_sw",
+					      "aud_i2s3_bclk_sw",
+					      "aud_i2s4_bclk_sw",
+					      "aud_tml_clk",
+					      "aud_infra_clk",
+					      "mtkaif_26m_clk",
+					      "top_mux_audio",
+					      "top_mux_aud_intbus",
+					      "top_syspll_d2_d4",
+					      "top_mux_aud_1",
+					      "top_apll1_ck",
+					      "top_mux_aud_eng1",
+					      "top_apll1_d8",
+					      "top_clk26m_clk";
+				status = "disabled";
+			};
+		};
+
 		mmc0: mmc@11230000 {
 			compatible = "mediatek,mt6765-mmc";
 			reg = <0 0x11230000 0 0x1000>;
