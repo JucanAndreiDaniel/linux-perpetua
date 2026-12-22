@@ -22,6 +22,7 @@
 #include <linux/pinctrl/consumer.h>
 #include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
+#include <linux/pm_wakeup.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
@@ -705,6 +706,7 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	bdev->wifi_pd.name = "mt6765-wifi";
 	bdev->wifi_pd.power_on = btmt6765_wifi_on;
 	bdev->wifi_pd.power_off = btmt6765_wifi_off;
+	bdev->wifi_pd.flags = GENPD_FLAG_ACTIVE_WAKEUP;
 	ret = pm_genpd_init(&bdev->wifi_pd, NULL, true);
 	if (ret)
 		goto err_hdev;
@@ -733,6 +735,23 @@ static void btmt6765_remove(struct serdev_device *serdev)
 	hci_free_dev(bdev->hdev);
 }
 
+/*
+ * Without power the subsystem loses its firmware, which takes the radios
+ * seconds to load. Keep it running while one is in use, as stock does.
+ */
+static int btmt6765_suspend(struct device *dev)
+{
+	struct btmt6765 *bdev = dev_get_drvdata(dev);
+
+	guard(mutex)(&bdev->power_lock);
+	if (bdev->users)
+		device_set_awake_path(dev);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(btmt6765_pm_ops, btmt6765_suspend, NULL);
+
 static const struct of_device_id btmt6765_of_match[] = {
 	{ .compatible = "mediatek,mt6765-connectivity" },
 	{ }
@@ -745,6 +764,7 @@ static struct serdev_device_driver btmt6765_driver = {
 	.driver = {
 		.name = "btmt6765",
 		.of_match_table = btmt6765_of_match,
+		.pm = pm_sleep_ptr(&btmt6765_pm_ops),
 	},
 };
 module_serdev_device_driver(btmt6765_driver);
