@@ -46,6 +46,10 @@ properties:
   resets:
     maxItems: 1
 
+  '#power-domain-cells':
+    const: 0
+    description: The subsystem powers Wi-Fi.
+
   vcn18-supply:
     description: The 1.8 V supply of the radio die.
 
@@ -59,6 +63,7 @@ properties:
     description: The 3.3 V supply of Wi-Fi.
 
 required:
+  - '#power-domain-cells'
   - compatible
   - mediatek,consys
   - mediatek,infracfg
