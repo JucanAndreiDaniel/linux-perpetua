@@ -175,6 +175,17 @@ config SND_SOC_MT8183
 	  Select Y if you have such device.
 	  If unsure select "N".
 
+config SND_SOC_MT6765_MT6357
+	tristate "ASoC Audio driver for MT6765 with MT6357 codec"
+	depends on SND_SOC_MT8183 && MFD_MT6397 && OF
+	select SND_SOC_MT6357
+	select SND_SOC_SIMPLE_AMPLIFIER
+	help
+	  This adds ASoC driver for MediaTek MT6765 boards that use the codec
+	  of the MT6357 PMIC. The audio front end is that of MT8183.
+	  Select Y if you have such device.
+	  If unsure select "N".
+
 config SND_SOC_MT8183_MT6358_TS3A227E_MAX98357A
 	tristate "ASoC Audio driver for MT8183 with MT6358 TS3A227E MAX98357A RT1015 codec"
 	depends on I2C && GPIOLIB
