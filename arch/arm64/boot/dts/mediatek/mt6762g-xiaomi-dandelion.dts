@@ -121,6 +121,32 @@
 		min-microvolt = <1200000>;
 		max-microvolt = <3000000>;
 	};
+
+	sound {
+		compatible = "mediatek,mt6765-mt6357-sound";
+		model = "xiaomi-dandelion";
+		mediatek,platform = <&afe>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&audio_pins>;
+		aux-devs = <&speaker_amp>;
+		audio-routing = "Speaker Amp INL", "Line out",
+				"Speaker", "Speaker Amp OUTL",
+				"Earpiece", "Hansdet",
+				"Headphone", "Headphones",
+				"AIN0", "Internal Mic",
+				"AIN1", "Headset Mic",
+				"AIN2", "Secondary Mic";
+	};
+
+	speaker_amp: speaker-amplifier {
+		compatible = "simple-audio-amplifier";
+		enable-gpios = <&pio 153 GPIO_ACTIVE_HIGH>;
+		sound-name-prefix = "Speaker Amp";
+	};
+};
+
+&afe {
+	status = "okay";
 };
 
 &cci {
@@ -291,6 +317,8 @@
 	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
 	interrupt-controller;
 	#interrupt-cells = <2>;
+	mediatek,micbias0-microvolt = <1900000>;
+	mediatek,micbias1-microvolt = <1700000>;
 
 	battery {
 		compatible = "mediatek,mt6357-battery";
@@ -313,6 +341,19 @@
 };
 
 &pio {
+	audio_pins: audio-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO136__FUNC_AUD_CLK_MOSI>,
+				 <PINMUX_GPIO137__FUNC_AUD_SYNC_MOSI>,
+				 <PINMUX_GPIO138__FUNC_AUD_DAT_MOSI0>,
+				 <PINMUX_GPIO139__FUNC_AUD_DAT_MOSI1>,
+				 <PINMUX_GPIO140__FUNC_AUD_CLK_MISO>,
+				 <PINMUX_GPIO141__FUNC_AUD_SYNC_MISO>,
+				 <PINMUX_GPIO142__FUNC_AUD_DAT_MISO0>,
+				 <PINMUX_GPIO143__FUNC_AUD_DAT_MISO1>;
+		};
+	};
+
 	i2c5_pins: i2c5-pins {
 		pins-bus {
 			pinmux = <PINMUX_GPIO48__FUNC_SCL5>,
