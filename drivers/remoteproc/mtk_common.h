@@ -99,6 +99,8 @@ struct mtk_scp;
 struct mtk_scp_sizes_data {
 	size_t max_dram_size;
 	size_t ipi_share_buffer_size;
+	/* Where the data of an IPI starts; 0 for right after id and len */
+	size_t ipi_data_offset;
 };
 
 struct mtk_scp_of_data {
@@ -114,6 +116,8 @@ struct mtk_scp_of_data {
 	u32 host_to_scp_int_bit;
 
 	size_t ipi_buf_offset;
+	/* The bootloader has loaded the firmware; it only waits for its start */
+	bool preloaded;
 	const struct mtk_scp_sizes_data *scp_sizes;
 };
 
@@ -169,6 +173,12 @@ struct mtk_share_obj {
 	u32 len;
 	u8 *share_buf;
 };
+
+static inline size_t scp_ipi_data_offset(const struct mtk_scp *scp)
+{
+	return scp->data->scp_sizes->ipi_data_offset ?:
+	       offsetof(struct mtk_share_obj, share_buf);
+}
 
 void scp_memcpy_aligned(void __iomem *dst, const void *src, unsigned int len);
 void scp_ipi_lock(struct mtk_scp *scp, u32 id);

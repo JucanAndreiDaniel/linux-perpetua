@@ -187,7 +187,7 @@ int scp_ipi_send(struct mtk_scp *scp, u32 id, const void *buf, unsigned int len,
 		goto unlock_mutex;
 	}
 
-	scp_memcpy_aligned(&send_obj->share_buf, buf, len);
+	scp_memcpy_aligned((void __iomem *)send_obj + scp_ipi_data_offset(scp), buf, len);
 
 	writel(len, &send_obj->len);
 	writel(id, &send_obj->id);
