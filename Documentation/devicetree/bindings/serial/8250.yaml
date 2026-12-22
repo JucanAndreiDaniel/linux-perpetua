@@ -163,6 +163,7 @@ properties:
               - ns16550a
       - items:
           - enum:
+              - mediatek,mt6765-btif
               - mediatek,mt7622-btif
               - mediatek,mt7623-btif
           - const: mediatek,mtk-btif
