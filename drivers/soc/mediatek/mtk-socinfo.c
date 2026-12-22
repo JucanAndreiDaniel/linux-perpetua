@@ -43,6 +43,7 @@ struct socinfo_data {
 static const char *cell_names[MAX_CELLS] = {"socinfo-data1", "socinfo-data2"};
 
 static struct socinfo_data socinfo_data_table[] = {
+	MTK_SOCINFO_ENTRY("MT6765", "MT6762G", "Helio G25", 0x00190002, 0x0000000e),
 	MTK_SOCINFO_ENTRY("MT8173", "MT8173V/AC", "MT8173", 0x6CA20004, 0x10000000),
 	MTK_SOCINFO_ENTRY("MT8183", "MT8183V/AZA", "Kompanio 500", 0x00010043, 0x00000840),
 	MTK_SOCINFO_ENTRY("MT8183", "MT8183V/AZA", "Kompanio 500", 0x00010043, 0x00000940),
@@ -66,11 +67,46 @@ static struct socinfo_data socinfo_data_table[] = {
 	MTK_SOCINFO_ENTRY("MT8395", "MT8395AV/ZA", "Genio 1200", 0x83950800, CELL_NOT_USED),
 };
 
+/* The fuses can hold a number of the chip. */
+static int mtk_socinfo_read_serial(struct device *dev, const char **serial)
+{
+	struct device_node *np, *nvmem_node = dev->parent->of_node;
+	struct nvmem_device *nvmemp;
+	u32 reg[2], val[4];
+	int ret;
+
+	np = of_get_child_by_name(nvmem_node, "socinfo-serial");
+	if (!np)
+		return 0;
+
+	ret = of_property_read_u32_array(np, "reg", reg, ARRAY_SIZE(reg));
+	of_node_put(np);
+	if (ret)
+		return ret;
+	if (reg[1] != sizeof(val))
+		return -EINVAL;
+
+	nvmemp = nvmem_device_find(nvmem_node, device_match_of_node);
+	if (IS_ERR(nvmemp))
+		return PTR_ERR(nvmemp);
+
+	ret = nvmem_device_read(nvmemp, reg[0], sizeof(val), val);
+	nvmem_device_put(nvmemp);
+	if (ret < 0)
+		return ret;
+
+	*serial = devm_kasprintf(dev, GFP_KERNEL, "%08x%08x%08x%08x",
+				 val[0], val[1], val[2], val[3]);
+
+	return *serial ? 0 : -ENOMEM;
+}
+
 static int mtk_socinfo_create_socinfo_node(struct mtk_socinfo *mtk_socinfop)
 {
 	struct soc_device_attribute *attrs;
 	struct socinfo_data *data = mtk_socinfop->socinfo_data;
 	static const char *soc_manufacturer = "MediaTek";
+	int ret;
 
 	attrs = devm_kzalloc(mtk_socinfop->dev, sizeof(*attrs), GFP_KERNEL);
 	if (!attrs)
@@ -86,6 +122,11 @@ static int mtk_socinfo_create_socinfo_node(struct mtk_socinfo *mtk_socinfop)
 	}
 
 	attrs->soc_id = data->soc_name;
+
+	ret = mtk_socinfo_read_serial(mtk_socinfop->dev, &attrs->serial_number);
+	if (ret)
+		return ret;
+
 	/*
 	 * The "machine" field will be populated automatically with the model
 	 * name from board DTS (if available).
