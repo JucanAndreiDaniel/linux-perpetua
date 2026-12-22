@@ -1,0 +1,175 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Xiaomi Redmi 9A (M2006C3LI, dandelion)
+ *
+ * Copyright (c) 2025 Ryo "evilMyQueen" Yamada <evilMyQueen@mainlining.org>
+ * Copyright (c) 2026 Jucan Andrei Daniel
+ */
+
+/dts-v1/;
+
+#include <dt-bindings/input/input.h>
+#include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
+
+#include "mt6765.dtsi"
+#include "mt6357.dtsi"
+
+/ {
+	model = "Xiaomi Redmi 9A";
+	compatible = "xiaomi,dandelion", "mediatek,mt6765";
+	chassis-type = "handset";
+
+	aliases {
+		mmc0 = &mmc0;
+	};
+
+	chosen {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		bootargs = "rdinit=/init earlycon=mtk8250,0x11002000 console=ttyS0,921600n1 console=tty0 panic=10 clk_ignore_unused regulator_ignore_unused";
+		stdout-path = "serial0:921600n8";
+
+		/* The bootloader leaves the panel scanning out this buffer. */
+		framebuffer@7ec50000 {
+			compatible = "simple-framebuffer";
+			reg = <0 0x7ec50000 0 0xfb0000>;
+			width = <720>;
+			height = <1600>;
+			stride = <(736 * 4)>;
+			format = "a8r8g8b8";
+		};
+
+		fdt-handoff {
+			stock-compatible = "mediatek,MT6765";
+			stock-model = "MT6762G";
+			stock-bootargs = "androidboot.hwname=dandelion";
+			keep-initrd;
+		};
+	};
+
+	reserved-memory {
+		#address-cells = <2>;
+		#size-cells = <2>;
+		ranges;
+
+		ramoops@47c90000 {
+			compatible = "ramoops";
+			reg = <0 0x47c90000 0 0xe0000>;
+			console-size = <0x40000>;
+			record-size = <0x20000>;
+			ftrace-size = <0x20000>;
+			pmsg-size = <0x20000>;
+			no-map;
+		};
+
+		framebuffer@7ec50000 {
+			reg = <0 0x7ec50000 0 0xfb0000>;
+			no-map;
+		};
+	};
+};
+
+&keypad {
+	pinctrl-names = "default";
+	pinctrl-0 = <&keypad_pins>;
+	linux,keymap = <MATRIX_KEY(0x00, 0x00, KEY_VOLUMEUP)
+			MATRIX_KEY(0x00, 0x01, KEY_VOLUMEDOWN)>;
+	keypad,num-rows = <8>;
+	keypad,num-columns = <9>;
+	debounce-delay-ms = <32>;
+	mediatek,keys-per-group = <1>;
+	status = "okay";
+};
+
+&mmc0 {
+	pinctrl-names = "default", "state_uhs";
+	pinctrl-0 = <&mmc0_default_pins>;
+	pinctrl-1 = <&mmc0_default_pins>;
+	assigned-clocks = <&topckgen CLK_TOP_MSDC50_0_SEL>;
+	assigned-clock-parents = <&topckgen CLK_TOP_MSDCPLL>;
+	bus-width = <8>;
+	max-frequency = <200000000>;
+	cap-mmc-highspeed;
+	cap-mmc-hw-reset;
+	no-sd;
+	no-sdio;
+	non-removable;
+	vmmc-supply = <&mt6357_vemc_reg>;
+	vqmmc-supply = <&mt6357_vio18_reg>;
+	status = "okay";
+};
+
+&mt6357_pmic {
+	interrupt-parent = <&pio>;
+	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
+	interrupt-controller;
+	#interrupt-cells = <2>;
+};
+
+&mt6357_vdram_reg {
+	regulator-always-on;
+};
+
+&pio {
+	keypad_pins: keypad-pins {
+		pins-row {
+			pinmux = <PINMUX_GPIO92__FUNC_KPROW0>;
+		};
+
+		pins-cols {
+			pinmux = <PINMUX_GPIO93__FUNC_KPCOL0>,
+				 <PINMUX_GPIO94__FUNC_KPCOL1>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
+
+	mmc0_default_pins: mmc0-default-pins {
+		pins-cmd-dat {
+			pinmux = <PINMUX_GPIO123__FUNC_MSDC0_DAT0>,
+				 <PINMUX_GPIO128__FUNC_MSDC0_DAT1>,
+				 <PINMUX_GPIO125__FUNC_MSDC0_DAT2>,
+				 <PINMUX_GPIO132__FUNC_AUX1_MSDC0_DAT3>,
+				 <PINMUX_GPIO126__FUNC_MSDC0_DAT4>,
+				 <PINMUX_GPIO129__FUNC_MSDC0_DAT5>,
+				 <PINMUX_GPIO127__FUNC_MSDC0_DAT6>,
+				 <PINMUX_GPIO130__FUNC_AUX1_MSDC0_DAT7>,
+				 <PINMUX_GPIO122__FUNC_AUX1_MSDC0_CMD>;
+			input-enable;
+			drive-strength = <3>;
+			bias-pull-up = <MTK_PUPD_SET_R1R0_01>;
+		};
+
+		pins-clk {
+			pinmux = <PINMUX_GPIO124__FUNC_AUX1_MSDC0_CLK>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_10>;
+		};
+
+		pins-rst {
+			pinmux = <PINMUX_GPIO133__FUNC_AUX1_MSDC0_RSTB>;
+			drive-strength = <3>;
+			bias-pull-down = <MTK_PUPD_SET_R1R0_01>;
+		};
+	};
+};
+
+&pwrap {
+	status = "okay";
+};
+
+&u2port {
+	/* No usable frequency meter to calibrate against; the driver's default. */
+	mediatek,eye-src = <4>;
+};
+
+&uart0 {
+	status = "okay";
+};
+
+&usb2 {
+	dr_mode = "peripheral";
+	status = "okay";
+};
