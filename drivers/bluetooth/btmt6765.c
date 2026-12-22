@@ -20,6 +20,7 @@
 #include <linux/of_address.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/pinctrl/consumer.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
@@ -99,6 +100,11 @@ struct btmt6765 {
 	struct pinctrl *pinctrl;
 	struct reserved_mem *emi;
 
+	/* Bluetooth and Wi-Fi share the processor. */
+	struct mutex power_lock;
+	unsigned int users;
+	struct generic_pm_domain wifi_pd;
+
 	/* Sending, one packet at a time */
 	struct mutex tx_lock;
 	struct work_struct tx_work;
@@ -113,6 +119,7 @@ struct btmt6765 {
 	u8 evt[WMT_MAX_EVENT];
 	unsigned int evt_len;
 	struct completion evt_done;
+	struct mutex wmt_lock;
 };
 
 /* The processor sleeps when it has nothing to do. */
@@ -240,6 +247,8 @@ static int btmt6765_wmt(struct btmt6765 *bdev, const char *name, const u8 *cmd,
 			size_t len)
 {
 	int ret;
+
+	guard(mutex)(&bdev->wmt_lock);
 
 	reinit_completion(&bdev->evt_done);
 
@@ -441,14 +450,25 @@ static int btmt6765_start(struct btmt6765 *bdev)
 	if (ret)
 		return ret;
 
-	return WMT(bdev, "chip id", 0x01, 0x02, 0x05, 0x00, 0x11, 0x65, 0x67,
-		   0x00, 0x00);
+	ret = WMT(bdev, "chip id", 0x01, 0x02, 0x05, 0x00, 0x11, 0x65, 0x67,
+		  0x00, 0x00);
+	if (ret)
+		return ret;
+
+	/* Wi-Fi does not start without it. */
+	return WMT(bdev, "calibration", 0x01, 0x14, 0x01, 0x00, 0x01);
 }
 
-static int btmt6765_open(struct hci_dev *hdev)
+static int btmt6765_get(struct btmt6765 *bdev)
 {
-	struct btmt6765 *bdev = hci_get_drvdata(hdev);
 	int ret;
+
+	guard(mutex)(&bdev->power_lock);
+
+	if (bdev->users) {
+		bdev->users++;
+		return 0;
+	}
 
 	ret = btmt6765_power_on(bdev);
 	if (ret)
@@ -468,6 +488,8 @@ static int btmt6765_open(struct hci_dev *hdev)
 	if (ret)
 		goto err_close;
 
+	bdev->users = 1;
+
 	return 0;
 
 err_close:
@@ -477,15 +499,42 @@ err_power:
 	return ret;
 }
 
+static void btmt6765_put(struct btmt6765 *bdev)
+{
+	guard(mutex)(&bdev->power_lock);
+
+	if (--bdev->users)
+		return;
+
+	serdev_device_close(bdev->serdev);
+	btmt6765_power_off(bdev);
+	kfree_skb(bdev->rx_skb);
+	bdev->rx_skb = NULL;
+}
+
+static int btmt6765_wifi_on(struct generic_pm_domain *pd)
+{
+	return btmt6765_get(container_of(pd, struct btmt6765, wifi_pd));
+}
+
+static int btmt6765_wifi_off(struct generic_pm_domain *pd)
+{
+	btmt6765_put(container_of(pd, struct btmt6765, wifi_pd));
+
+	return 0;
+}
+
+static int btmt6765_open(struct hci_dev *hdev)
+{
+	return btmt6765_get(hci_get_drvdata(hdev));
+}
+
 static int btmt6765_close(struct hci_dev *hdev)
 {
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
 
 	cancel_work_sync(&bdev->tx_work);
-	serdev_device_close(bdev->serdev);
-	btmt6765_power_off(bdev);
-	kfree_skb(bdev->rx_skb);
-	bdev->rx_skb = NULL;
+	btmt6765_put(bdev);
 
 	return 0;
 }
@@ -610,6 +659,12 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	ret = devm_mutex_init(dev, &bdev->tx_lock);
 	if (ret)
 		return ret;
+	ret = devm_mutex_init(dev, &bdev->wmt_lock);
+	if (ret)
+		return ret;
+	ret = devm_mutex_init(dev, &bdev->power_lock);
+	if (ret)
+		return ret;
 	INIT_WORK(&bdev->tx_work, btmt6765_tx_work);
 	skb_queue_head_init(&bdev->txq);
 	init_completion(&bdev->evt_done);
@@ -647,13 +702,33 @@ static int btmt6765_probe(struct serdev_device *serdev)
 		return dev_err_probe(dev, ret, "failed to register the HCI device\n");
 	}
 
+	bdev->wifi_pd.name = "mt6765-wifi";
+	bdev->wifi_pd.power_on = btmt6765_wifi_on;
+	bdev->wifi_pd.power_off = btmt6765_wifi_off;
+	ret = pm_genpd_init(&bdev->wifi_pd, NULL, true);
+	if (ret)
+		goto err_hdev;
+
+	ret = of_genpd_add_provider_simple(dev->of_node, &bdev->wifi_pd);
+	if (ret)
+		goto err_genpd;
+
 	return 0;
+
+err_genpd:
+	pm_genpd_remove(&bdev->wifi_pd);
+err_hdev:
+	hci_unregister_dev(hdev);
+	hci_free_dev(hdev);
+	return ret;
 }
 
 static void btmt6765_remove(struct serdev_device *serdev)
 {
 	struct btmt6765 *bdev = serdev_device_get_drvdata(serdev);
 
+	of_genpd_del_provider(serdev->dev.of_node);
+	pm_genpd_remove(&bdev->wifi_pd);
 	hci_unregister_dev(bdev->hdev);
 	hci_free_dev(bdev->hdev);
 }
