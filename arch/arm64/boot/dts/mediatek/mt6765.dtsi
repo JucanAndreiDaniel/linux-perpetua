@@ -9,6 +9,7 @@
 #include <dt-bindings/phy/phy.h>
 
 #include <dt-bindings/clock/mt6765-clk.h>
+#include <dt-bindings/power/mt6765-power.h>
 
 / {
 	compatible = "mediatek,mt6765";
@@ -302,6 +303,56 @@
 			interrupt-controller;
 			#interrupt-cells = <2>;
 			interrupts = <GIC_SPI 171 IRQ_TYPE_LEVEL_HIGH>;
+		};
+
+		scpsys: syscon@10006000 {
+			compatible = "mediatek,mt6765-scpsys", "syscon", "simple-mfd";
+			reg = <0 0x10006000 0 0x1000>;
+
+			spm: power-controller {
+				compatible = "mediatek,mt6765-power-controller";
+				#address-cells = <1>;
+				#size-cells = <0>;
+				#power-domain-cells = <1>;
+				access-controllers = <&infracfg>, <&smi_common>;
+
+				power-domain@MT6765_POWER_DOMAIN_CONN {
+					reg = <MT6765_POWER_DOMAIN_CONN>;
+					#power-domain-cells = <0>;
+				};
+
+				power-domain@MT6765_POWER_DOMAIN_MM {
+					reg = <MT6765_POWER_DOMAIN_MM>;
+					clocks = <&topckgen CLK_TOP_MM_SEL>,
+						 <&mmsys CLK_MM_SMI_COMMON>,
+						 <&mmsys CLK_MM_SMI_COMM0>,
+						 <&mmsys CLK_MM_SMI_COMM1>,
+						 <&mmsys CLK_MM_SMI_LARB0>;
+					clock-names = "mm", "mm-0", "mm-1", "mm-2", "mm-3";
+					#power-domain-cells = <0>;
+				};
+
+				mfg_async: power-domain@MT6765_POWER_DOMAIN_MFG_ASYNC {
+					reg = <MT6765_POWER_DOMAIN_MFG_ASYNC>;
+					#address-cells = <1>;
+					#size-cells = <0>;
+					#power-domain-cells = <1>;
+
+					power-domain@MT6765_POWER_DOMAIN_MFG {
+						reg = <MT6765_POWER_DOMAIN_MFG>;
+						clocks = <&topckgen CLK_TOP_MFG_SEL>;
+						clock-names = "mfg";
+						#address-cells = <1>;
+						#size-cells = <0>;
+						#power-domain-cells = <1>;
+
+						power-domain@MT6765_POWER_DOMAIN_MFG_CORE0 {
+							reg = <MT6765_POWER_DOMAIN_MFG_CORE0>;
+							#power-domain-cells = <0>;
+						};
+					};
+				};
+			};
 		};
 
 		watchdog: watchdog@10007000 {
@@ -626,6 +677,17 @@
 			status = "disabled";
 		};
 
+		mipi_tx0: dsi-phy@11c80000 {
+			compatible = "mediatek,mt6765-mipi-tx",
+				     "mediatek,mt8183-mipi-tx";
+			reg = <0 0x11c80000 0 0x1000>;
+			clocks = <&apmixed CLK_APMIXED_MIPID0_26M>;
+			#clock-cells = <0>;
+			clock-output-names = "mipi_tx0_pll";
+			#phy-cells = <0>;
+			status = "disabled";
+		};
+
 		u2phy: t-phy@11cc0000 {
 			compatible = "mediatek,mt6765-tphy",
 				     "mediatek,generic-tphy-v1";
@@ -642,6 +704,114 @@
 				clock-names = "ref";
 				#phy-cells = <1>;
 			};
+		};
+
+		mmsys: syscon@14000000 {
+			compatible = "mediatek,mt6765-mmsys", "syscon";
+			reg = <0 0x14000000 0 0x1000>;
+			#clock-cells = <1>;
+			#reset-cells = <1>;
+		};
+
+		mutex: mutex@14001000 {
+			compatible = "mediatek,mt6765-disp-mutex";
+			reg = <0 0x14001000 0 0x1000>;
+			interrupts = <GIC_SPI 210 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+		};
+
+		smi_common: smi@14002000 {
+			compatible = "mediatek,mt6765-smi-common";
+			reg = <0 0x14002000 0 0x1000>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_SMI_COMMON>, <&mmsys CLK_MM_SMI_COMMON>,
+				 <&mmsys CLK_MM_SMI_COMM0>, <&mmsys CLK_MM_SMI_COMM1>;
+			clock-names = "apb", "smi", "gals0", "gals1";
+		};
+
+		ovl0: ovl@1400b000 {
+			compatible = "mediatek,mt6765-disp-ovl",
+				     "mediatek,mt8192-disp-ovl";
+			reg = <0 0x1400b000 0 0x1000>;
+			interrupts = <GIC_SPI 217 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_OVL0>;
+		};
+
+		ovl_2l0: ovl@1400c000 {
+			compatible = "mediatek,mt6765-disp-ovl-2l",
+				     "mediatek,mt8192-disp-ovl-2l";
+			reg = <0 0x1400c000 0 0x1000>;
+			interrupts = <GIC_SPI 229 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_OVL0_2L>;
+		};
+
+		rdma0: rdma@1400d000 {
+			compatible = "mediatek,mt6765-disp-rdma",
+				     "mediatek,mt8183-disp-rdma";
+			reg = <0 0x1400d000 0 0x1000>;
+			interrupts = <GIC_SPI 218 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_RDMA0>;
+		};
+
+		color0: color@1400f000 {
+			compatible = "mediatek,mt6765-disp-color",
+				     "mediatek,mt8173-disp-color";
+			reg = <0 0x1400f000 0 0x1000>;
+			interrupts = <GIC_SPI 220 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_COLOR0>;
+		};
+
+		ccorr0: ccorr@14010000 {
+			compatible = "mediatek,mt6765-disp-ccorr",
+				     "mediatek,mt8183-disp-ccorr";
+			reg = <0 0x14010000 0 0x1000>;
+			interrupts = <GIC_SPI 221 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_CCORR0>;
+		};
+
+		aal0: aal@14011000 {
+			compatible = "mediatek,mt6765-disp-aal",
+				     "mediatek,mt8183-disp-aal";
+			reg = <0 0x14011000 0 0x1000>;
+			interrupts = <GIC_SPI 222 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_AAL0>;
+		};
+
+		gamma0: gamma@14012000 {
+			compatible = "mediatek,mt6765-disp-gamma",
+				     "mediatek,mt8183-disp-gamma";
+			reg = <0 0x14012000 0 0x1000>;
+			interrupts = <GIC_SPI 223 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_GAMMA0>;
+		};
+
+		dither0: dither@14013000 {
+			compatible = "mediatek,mt6765-disp-dither",
+				     "mediatek,mt8183-disp-dither";
+			reg = <0 0x14013000 0 0x1000>;
+			interrupts = <GIC_SPI 224 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DISP_DITHER0>;
+		};
+
+		dsi0: dsi@14014000 {
+			compatible = "mediatek,mt6765-dsi", "mediatek,mt8183-dsi";
+			reg = <0 0x14014000 0 0x1000>;
+			interrupts = <GIC_SPI 225 IRQ_TYPE_LEVEL_LOW>;
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+			clocks = <&mmsys CLK_MM_DSI0>, <&mmsys CLK_MM_DIG_DSI>, <&mipi_tx0>;
+			clock-names = "engine", "digital", "hs";
+			resets = <&mmsys 17>;
+			phys = <&mipi_tx0>;
+			phy-names = "dphy";
+			status = "disabled";
 		};
 	};
 };
