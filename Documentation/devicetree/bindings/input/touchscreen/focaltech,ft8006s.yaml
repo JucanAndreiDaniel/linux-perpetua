@@ -1,0 +1,70 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/input/touchscreen/focaltech,ft8006s.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: FocalTech FT8006S in-cell touchscreen controller
+
+maintainers:
+  - Jucan Andrei Daniel <23665744+JucanAndreiDaniel@users.noreply.github.com>
+
+description:
+  The touch side of an in-cell touch and display controller. It has no flash
+  and loses its firmware when the display side is reset.
+
+allOf:
+  - $ref: touchscreen.yaml#
+  - $ref: /schemas/spi/spi-peripheral-props.yaml#
+
+properties:
+  compatible:
+    const: focaltech,ft8006s
+
+  reg:
+    maxItems: 1
+
+  interrupts:
+    maxItems: 1
+
+  firmware-name:
+    maxItems: 1
+
+  panel: true
+
+  reset-gpios:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+  - interrupts
+  - firmware-name
+  - panel
+  - reset-gpios
+  - touchscreen-size-x
+  - touchscreen-size-y
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    spi {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        touchscreen@0 {
+            compatible = "focaltech,ft8006s";
+            reg = <0>;
+            interrupts-extended = <&pio 0 IRQ_TYPE_EDGE_FALLING>;
+            firmware-name = "focaltech_aa_ts_fw_helitai.bin";
+            panel = <&panel>;
+            reset-gpios = <&pio 174 GPIO_ACTIVE_LOW>;
+            spi-max-frequency = <9600000>;
+            touchscreen-size-x = <720>;
+            touchscreen-size-y = <1600>;
+        };
+    };
