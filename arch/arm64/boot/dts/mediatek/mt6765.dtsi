@@ -706,6 +706,20 @@
 			};
 		};
 
+		gpu: gpu@13000000 {
+			compatible = "mediatek,mt6765-gpu", "img,img-ge8320",
+				     "img,img-rogue";
+			reg = <0 0x13000000 0 0x80000>;
+			interrupts = <GIC_SPI 259 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&topckgen CLK_TOP_MFG_SEL>, <&clk26m>,
+				 <&topckgen CLK_TOP_MFGPLL>;
+			clock-names = "core", "mem", "sys";
+			power-domains = <&spm MT6765_POWER_DOMAIN_MFG>,
+					<&spm MT6765_POWER_DOMAIN_MFG_CORE0>;
+			power-domain-names = "a", "b";
+			status = "disabled";
+		};
+
 		mmsys: syscon@14000000 {
 			compatible = "mediatek,mt6765-mmsys", "syscon";
 			reg = <0 0x14000000 0 0x1000>;
