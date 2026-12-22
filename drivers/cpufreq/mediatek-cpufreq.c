@@ -540,7 +540,23 @@ static int mtk_cpu_dvfs_info_init(struct mtk_cpu_dvfs_info *info, int cpu)
 						info->soc_data->proc_max_volt),
 					    info->soc_data->min_volt_shift);
 
+	/*
+	 * The clusters may share the supply: ask for the voltage this one boots
+	 * with, before another one lowers it.
+	 */
+	if (info->soc_data->ccifreq_supported) {
+		ret = mtk_cpufreq_set_voltage(info, info->vproc_on_boot);
+		if (ret) {
+			dev_err_probe(cpu_dev, ret,
+				      "cpu%d: failed to hold the boot voltage\n", cpu);
+			goto out_unregister_notifier;
+		}
+	}
+
 	return 0;
+
+out_unregister_notifier:
+	dev_pm_opp_unregister_notifier(cpu_dev, &info->opp_nb);
 
 out_disable_inter_clock:
 	clk_disable_unprepare(info->inter_clk);
