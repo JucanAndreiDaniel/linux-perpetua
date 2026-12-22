@@ -19,6 +19,7 @@ properties:
   compatible:
     items:
       - enum:
+          - mediatek,mt6765-scpsys
           - mediatek,mt6795-scpsys
           - mediatek,mt6877-scpsys
           - mediatek,mt6893-scpsys
