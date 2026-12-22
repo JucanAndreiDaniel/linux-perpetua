@@ -77,6 +77,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_0>;
+			clocks = <&mcucfg CLK_MCU_MP0_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster0_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu1: cpu@1 {
@@ -91,6 +96,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_0>;
+			clocks = <&mcucfg CLK_MCU_MP0_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster0_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu2: cpu@2 {
@@ -105,6 +115,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_0>;
+			clocks = <&mcucfg CLK_MCU_MP0_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster0_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu3: cpu@3 {
@@ -119,6 +134,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_0>;
+			clocks = <&mcucfg CLK_MCU_MP0_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster0_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu4: cpu@100 {
@@ -133,6 +153,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_1>;
+			clocks = <&mcucfg CLK_MCU_MP1_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster1_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu5: cpu@101 {
@@ -147,6 +172,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_1>;
+			clocks = <&mcucfg CLK_MCU_MP1_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster1_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu6: cpu@102 {
@@ -161,6 +191,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_1>;
+			clocks = <&mcucfg CLK_MCU_MP1_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster1_opp>;
+			#cooling-cells = <2>;
 		};
 
 		cpu7: cpu@103 {
@@ -175,6 +210,11 @@
 			d-cache-line-size = <64>;
 			d-cache-sets = <256>;
 			next-level-cache = <&l2_1>;
+			clocks = <&mcucfg CLK_MCU_MP1_SEL>,
+				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+			clock-names = "cpu", "intermediate";
+			operating-points-v2 = <&cluster1_opp>;
+			#cooling-cells = <2>;
 		};
 
 		l2_0: l2-cache0 {
@@ -193,6 +233,81 @@
 			cache-line-size = <64>;
 			cache-sets = <512>;
 			cache-unified;
+		};
+	};
+
+	/*
+	 * Both clusters and the interconnect share the VPROC supply, and nothing
+	 * scales the interconnect yet: keep the voltage of the bootloader, and
+	 * leave out the faster points, which need more.
+	 */
+	cluster0_opp: opp-table-cluster0 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-900000000 {
+			opp-hz = /bits/ 64 <900000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1085000000 {
+			opp-hz = /bits/ 64 <1085000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1218000000 {
+			opp-hz = /bits/ 64 <1218000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1351000000 {
+			opp-hz = /bits/ 64 <1351000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1484000000 {
+			opp-hz = /bits/ 64 <1484000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1617000000 {
+			opp-hz = /bits/ 64 <1617000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1750000000 {
+			opp-hz = /bits/ 64 <1750000000>;
+			opp-microvolt = <800000>;
+		};
+	};
+
+	cluster1_opp: opp-table-cluster1 {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-643000000 {
+			opp-hz = /bits/ 64 <643000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-745000000 {
+			opp-hz = /bits/ 64 <745000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-846000000 {
+			opp-hz = /bits/ 64 <846000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-948000000 {
+			opp-hz = /bits/ 64 <948000000>;
+			opp-microvolt = <800000>;
+		};
+
+		opp-1050000000 {
+			opp-hz = /bits/ 64 <1050000000>;
+			opp-microvolt = <800000>;
 		};
 	};
 
@@ -398,6 +513,12 @@
 			reg = <0 0x10017000 0 0x1000>;
 			interrupts = <GIC_SPI 194 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&clk13m>;
+		};
+
+		mcucfg: syscon@10200000 {
+			compatible = "mediatek,mt6765-mcucfg", "syscon";
+			reg = <0 0x10200000 0 0xa00>;
+			#clock-cells = <1>;
 		};
 
 		sysirq: interrupt-controller@10200a80 {
