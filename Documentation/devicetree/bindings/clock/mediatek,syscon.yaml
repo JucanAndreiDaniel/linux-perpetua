@@ -58,6 +58,7 @@ properties:
               - mediatek,mt8183-ipu_adl
               - mediatek,mt8183-ipu_core0
               - mediatek,mt8183-ipu_core1
+              - mediatek,mt6765-mcucfg
               - mediatek,mt8183-mcucfg
               - mediatek,mt8183-mfgcfg
               - mediatek,mt8183-vdecsys
