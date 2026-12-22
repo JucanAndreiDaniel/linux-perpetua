@@ -8,6 +8,7 @@
 
 /dts-v1/;
 
+#include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
 
@@ -18,6 +19,18 @@
 	model = "Xiaomi Redmi 9A";
 	compatible = "xiaomi,dandelion", "mediatek,mt6765";
 	chassis-type = "handset";
+
+	battery: battery {
+		compatible = "simple-battery";
+		device-chemistry = "lithium-ion-polymer";
+		charge-full-design-microamp-hours = <5000000>;
+		voltage-min-design-microvolt = <3400000>;
+		voltage-max-design-microvolt = <4368000>;
+		constant-charge-current-max-microamp = <2040000>;
+		constant-charge-voltage-max-microvolt = <4368000>;
+		precharge-current-microamp = <180000>;
+		charge-term-current-microamp = <180000>;
+	};
 
 	aliases {
 		mmc0 = &mmc0;
@@ -69,6 +82,23 @@
 			no-map;
 		};
 	};
+
+};
+
+&i2c5 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c5_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	charger@6b {
+		compatible = "ti,bq25601";
+		reg = <0x6b>;
+		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_FALLING>;
+		/* Nothing tells a charger from a computer yet: the USB 2.0 limit. */
+		input-current-limit-microamp = <500000>;
+		monitored-battery = <&battery>;
+	};
 };
 
 &keypad {
@@ -113,6 +143,14 @@
 };
 
 &pio {
+	i2c5_pins: i2c5-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO48__FUNC_SCL5>,
+				 <PINMUX_GPIO49__FUNC_SDA5>;
+			mediatek,pull-up-adv = <3>;
+		};
+	};
+
 	keypad_pins: keypad-pins {
 		pins-row {
 			pinmux = <PINMUX_GPIO92__FUNC_KPROW0>;
