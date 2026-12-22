@@ -438,6 +438,32 @@ pvr_power_device_idle(struct device *dev)
 	return pvr_power_is_idle(pvr_dev) ? 0 : -EBUSY;
 }
 
+/**
+ * pvr_power_system_suspend() - Turn the GPU off for system sleep
+ * @dev: Device pointer
+ *
+ * User space is frozen, but its last jobs may still run. Let them finish: the
+ * power domains cut the power later, whether the GPU is in use or not.
+ *
+ * Returns:
+ *  * 0 on success,
+ *  * -%EBUSY if the jobs do not finish in time, or
+ *  * Any error code returned by pm_runtime_force_suspend().
+ */
+int
+pvr_power_system_suspend(struct device *dev)
+{
+	struct pvr_device *pvr_dev = to_pvr_device(dev_get_drvdata(dev));
+	bool idle;
+
+	if (!pvr_dev->lost && !pm_runtime_suspended(dev) &&
+	    read_poll_timeout(pvr_power_is_idle, idle, idle, 1000,
+			      POWER_SYNC_TIMEOUT_US, false, pvr_dev))
+		return -EBUSY;
+
+	return pm_runtime_force_suspend(dev);
+}
+
 static int
 pvr_power_clear_error(struct pvr_device *pvr_dev)
 {
