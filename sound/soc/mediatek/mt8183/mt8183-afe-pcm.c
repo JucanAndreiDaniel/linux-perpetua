@@ -694,9 +694,13 @@ static int mt8183_afe_runtime_suspend(struct device *dev)
 	regmap_update_bits(afe->regmap, AFE_IRQ_MCU_CLR, 0xffff, 0xffff);
 	regmap_update_bits(afe->regmap, AFE_IRQ_MCU_CLR, 0xffff, 0xffff);
 
-	/* cache only */
+	mt8183_afe_disable_clock(afe);
+
+	/* cache only, after the clock driver has closed the gates */
 	regcache_cache_only(afe->regmap, true);
 	regcache_mark_dirty(afe->regmap);
+
+	return 0;
 
 skip_regmap:
 	return mt8183_afe_disable_clock(afe);
@@ -706,16 +710,26 @@ static int mt8183_afe_runtime_resume(struct device *dev)
 {
 	struct mtk_base_afe *afe = dev_get_drvdata(dev);
 	struct mt8183_afe_private *afe_priv = afe->platform_priv;
+	bool use_regmap = afe->regmap && !afe_priv->pm_runtime_bypass_reg_ctl;
 	int ret;
 
-	ret = mt8183_afe_enable_clock(afe);
-	if (ret)
-		return ret;
+	/*
+	 * The clock gates are in the same regmap: in the cache-only mode the
+	 * clock driver could not open them.
+	 */
+	if (use_regmap)
+		regcache_cache_only(afe->regmap, false);
 
-	if (!afe->regmap || afe_priv->pm_runtime_bypass_reg_ctl)
+	ret = mt8183_afe_enable_clock(afe);
+	if (ret) {
+		if (use_regmap)
+			regcache_cache_only(afe->regmap, true);
+		return ret;
+	}
+
+	if (!use_regmap)
 		goto skip_regmap;
 
-	regcache_cache_only(afe->regmap, false);
 	regcache_sync(afe->regmap);
 
 	/* enable audio sys DCM for power saving */
