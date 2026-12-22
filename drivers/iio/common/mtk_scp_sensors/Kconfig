@@ -1,0 +1,12 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config IIO_MTK_SCP_SENSORS
+	tristate "Sensors behind the MediaTek SCP"
+	depends on MTK_SCP
+	select CRC32
+	help
+	  The accelerometer, light and proximity sensors of phones with the
+	  MediaTek MT6765, where the stock firmware of the SCP drives them.
+
+	  To compile this driver as a module, choose M here: the module will be
+	  called mtk_scp_sensors.
