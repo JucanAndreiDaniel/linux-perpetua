@@ -884,6 +884,8 @@
 				mediatek,infracfg = <&infracfg>;
 				power-domains = <&spm MT6765_POWER_DOMAIN_CONN>;
 				resets = <&watchdog MT6765_TOPRGU_CONN_MCU_RST>;
+				/* The power of Wi-Fi */
+				#power-domain-cells = <0>;
 			};
 		};
 
@@ -1292,8 +1294,19 @@
 		};
 
 		consys: syscon@18000000 {
-			compatible = "mediatek,mt6765-consys", "syscon";
+			compatible = "mediatek,mt6765-consys", "syscon", "simple-mfd";
 			reg = <0 0x18000000 0 0x100000>;
+			ranges = <0 0 0x18000000 0x100000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			wifi: wifi@0 {
+				compatible = "mediatek,mt6765-wifi";
+				reg = <0 0x100000>;
+				interrupts = <GIC_SPI 268 IRQ_TYPE_LEVEL_LOW>;
+				power-domains = <&connectivity>;
+				status = "disabled";
+			};
 		};
 	};
 };
