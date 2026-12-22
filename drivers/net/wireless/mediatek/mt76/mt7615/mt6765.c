@@ -14,6 +14,7 @@
 #include <linux/of_reserved_mem.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/pm_wakeup.h>
 #include "mt7615.h"
 #include "regs.h"
 
@@ -103,6 +104,16 @@ static void mt6765_wmac_remove(struct platform_device *pdev)
 	pm_runtime_put_sync(&pdev->dev);
 }
 
+/* mac80211 has stopped the device; its firmware needs power to survive. */
+static int mt6765_wmac_suspend(struct device *dev)
+{
+	device_set_awake_path(dev);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mt6765_wmac_pm_ops, mt6765_wmac_suspend, NULL);
+
 static const struct of_device_id mt6765_wmac_of_match[] = {
 	{ .compatible = "mediatek,mt6765-wifi" },
 	{},
@@ -113,6 +124,7 @@ struct platform_driver mt6765_wmac_driver = {
 	.driver = {
 		.name = "mt6765-wifi",
 		.of_match_table = mt6765_wmac_of_match,
+		.pm = pm_sleep_ptr(&mt6765_wmac_pm_ops),
 	},
 	.probe = mt6765_wmac_probe,
 	.remove = mt6765_wmac_remove,
