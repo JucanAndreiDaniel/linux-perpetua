@@ -1,0 +1,105 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/media/i2c/galaxycore,gc5035.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: GalaxyCore GC5035 5 MP image sensor
+
+maintainers:
+  - Jucan Andrei Daniel <23665744+JucanAndreiDaniel@users.noreply.github.com>
+
+description:
+  The GC5035 is a raw Bayer image sensor of 2592x1944 pixels with a MIPI
+  CSI-2 output over two data lanes and an I2C control bus.
+
+allOf:
+  - $ref: /schemas/media/video-interface-devices.yaml#
+
+properties:
+  compatible:
+    const: galaxycore,gc5035
+
+  reg:
+    maxItems: 1
+
+  clocks:
+    maxItems: 1
+
+  dovdd-supply:
+    description: Supply of the interface, 1.8 V
+
+  avdd-supply:
+    description: Analogue supply, 2.8 V
+
+  dvdd-supply:
+    description: Supply of the digital core
+
+  reset-gpios:
+    description: The RESETB pin
+    maxItems: 1
+
+  port:
+    $ref: /schemas/graph.yaml#/$defs/port-base
+    additionalProperties: false
+
+    properties:
+      endpoint:
+        $ref: /schemas/media/video-interfaces.yaml#
+        unevaluatedProperties: false
+
+        properties:
+          data-lanes:
+            items:
+              - const: 1
+              - const: 2
+
+          link-frequencies: true
+
+        required:
+          - data-lanes
+          - link-frequencies
+
+    required:
+      - endpoint
+
+required:
+  - compatible
+  - reg
+  - clocks
+  - dovdd-supply
+  - avdd-supply
+  - dvdd-supply
+  - reset-gpios
+  - port
+
+unevaluatedProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/gpio/gpio.h>
+
+    i2c {
+        #address-cells = <1>;
+        #size-cells = <0>;
+
+        camera@3f {
+            compatible = "galaxycore,gc5035";
+            reg = <0x3f>;
+            clocks = <&camera_clk>;
+            reset-gpios = <&pio 101 GPIO_ACTIVE_LOW>;
+            dovdd-supply = <&vcamio>;
+            avdd-supply = <&vcama>;
+            dvdd-supply = <&vcamd>;
+            orientation = <0>;
+
+            port {
+                endpoint {
+                    data-lanes = <1 2>;
+                    link-frequencies = /bits/ 64 <448500000 224250000>;
+                    remote-endpoint = <&csi_in>;
+                };
+            };
+        };
+    };
+...
