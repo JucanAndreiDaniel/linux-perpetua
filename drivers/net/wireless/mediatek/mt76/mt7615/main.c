@@ -208,7 +208,9 @@ static int mt7615_add_interface(struct ieee80211_hw *hw,
 	mvif->mt76.omac_idx = idx;
 
 	mvif->mt76.band_idx = ext_phy;
-	mvif->mt76.wmm_idx = vif->type != NL80211_IFTYPE_AP;
+	/* The MT6765 serves only the first set of queues. */
+	mvif->mt76.wmm_idx = !is_mt6765(&dev->mt76) &&
+			     vif->type != NL80211_IFTYPE_AP;
 	mvif->mt76.wcid = &mvif->sta.wcid;
 	if (ext_phy)
 		mvif->mt76.wmm_idx += 2;
@@ -674,6 +676,57 @@ int mt7615_mac_sta_add(struct mt76_dev *mdev, struct ieee80211_vif *vif,
 	return err;
 }
 EXPORT_SYMBOL_GPL(mt7615_mac_sta_add);
+
+int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+			 struct ieee80211_sta *sta, enum mt76_sta_event ev)
+{
+	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+
+	if (!is_mt6765(mdev))
+		return 0;
+
+	switch (ev) {
+	case MT76_STA_EVENT_ASSOC:
+		return mt7615_mcu_phone_sta_assoc(&dev->phy, vif, sta);
+	case MT76_STA_EVENT_AUTHORIZE:
+		return mt7615_mcu_phone_join_roc(&dev->phy, vif, 0);
+	default:
+		return 0;
+	}
+}
+EXPORT_SYMBOL_GPL(mt7615_mac_sta_event);
+
+void mt7615_mgd_prepare_tx(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+			   struct ieee80211_prep_tx_info *info)
+{
+	struct mt7615_phy *phy = mt7615_hw_phy(hw);
+	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+	int ret;
+
+	mt7615_mutex_acquire(dev);
+	ret = mt7615_mcu_phone_join_roc(phy, vif,
+					max_t(u16, info->duration, 5000));
+	mt7615_mutex_release(dev);
+	if (ret)
+		dev_err(dev->mt76.dev, "no channel to join: %d\n", ret);
+}
+EXPORT_SYMBOL_GPL(mt7615_mgd_prepare_tx);
+
+void mt7615_mgd_complete_tx(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+			    struct ieee80211_prep_tx_info *info)
+{
+	struct mt7615_phy *phy = mt7615_hw_phy(hw);
+	struct mt7615_dev *dev = mt7615_hw_dev(hw);
+
+	/* The key handshake needs the channel, too. */
+	if (info->success)
+		return;
+
+	mt7615_mutex_acquire(dev);
+	mt7615_mcu_phone_join_roc(phy, vif, 0);
+	mt7615_mutex_release(dev);
+}
+EXPORT_SYMBOL_GPL(mt7615_mgd_complete_tx);
 
 void mt7615_mac_sta_remove(struct mt76_dev *mdev, struct ieee80211_vif *vif,
 			   struct ieee80211_sta *sta)

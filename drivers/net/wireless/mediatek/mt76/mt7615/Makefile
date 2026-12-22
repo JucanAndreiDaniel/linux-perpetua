@@ -8,12 +8,13 @@ obj-$(CONFIG_MT7663S) += mt7663s.o
 
 CFLAGS_trace.o := -I$(src)
 
-mt7615-common-y := main.o init.o mcu.o eeprom.o mac.o \
+mt7615-common-y := main.o init.o mcu.o mcu_phone.o eeprom.o mac.o \
 		   debugfs.o trace.o
 mt7615-common-$(CONFIG_NL80211_TESTMODE) += testmode.o
 
 mt7615e-y := pci.o pci_init.o dma.o pci_mac.o mmio.o
 mt7615e-$(CONFIG_MT7622_WMAC) += soc.o
+mt7615e-$(CONFIG_MT6765_WMAC) += mt6765.o
 
 mt7663-usb-sdio-common-y := usb_sdio.o
 mt7663u-y := usb.o usb_mcu.o

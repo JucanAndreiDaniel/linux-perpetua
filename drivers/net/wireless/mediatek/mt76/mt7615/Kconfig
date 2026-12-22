@@ -29,6 +29,16 @@ config MT7622_WMAC
 	  which has the same feature set as a MT7615, but limited to
 	  2.4 GHz only.
 
+config MT6765_WMAC
+	bool "MT6765 (SoC) Wi-Fi support"
+	depends on MT7615E
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on OF_RESERVED_MEM
+	help
+	  This adds support for the Wi-Fi of the MediaTek MT6765 SoC (Helio
+	  P35, G25, G35), a 802.11ac 1x1:1 device. The driver of the
+	  connectivity subsystem, BT_MT6765, powers it.
+
 config MT7663_USB_SDIO_COMMON
 	tristate
 	select MT7615_COMMON

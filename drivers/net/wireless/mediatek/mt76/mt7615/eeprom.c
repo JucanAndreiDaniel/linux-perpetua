@@ -81,6 +81,10 @@ static int mt7615_eeprom_load(struct mt7615_dev *dev, u32 addr)
 	if (ret < 0)
 		return ret;
 
+	/* The firmware reads the fuses. */
+	if (is_mt6765(&dev->mt76))
+		return 0;
+
 	return mt7615_efuse_init(dev, addr);
 }
 
@@ -149,7 +153,7 @@ static void mt7615_eeprom_parse_hw_cap(struct mt7615_dev *dev)
 	mt7615_eeprom_parse_hw_band_cap(dev);
 
 	if (is_mt7663(&dev->mt76)) {
-		max_nss = 2;
+		max_nss = is_mt6765(&dev->mt76) ? 1 : 2;
 		tx_mask = FIELD_GET(MT_EE_HW_CONF1_TX_MASK,
 				    eeprom[MT7663_EE_HW_CONF1]);
 	} else {
