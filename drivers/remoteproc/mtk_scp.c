@@ -97,6 +97,20 @@ static void scp_init_ipi_handler(void *data, unsigned int len, void *priv)
 	wake_up_interruptible(&scp->run.wq);
 }
 
+/*
+ * Firmware the bootloader has loaded says ready with this number, which other
+ * firmware uses for SCP_IPI_FD_CMD.
+ */
+#define SCP_IPI_PRELOADED_READY	12
+
+static void scp_preloaded_ready_handler(void *data, unsigned int len, void *priv)
+{
+	struct mtk_scp *scp = priv;
+
+	scp->run.signaled = true;
+	wake_up_interruptible(&scp->run.wq);
+}
+
 static void scp_ipi_handler(struct mtk_scp *scp)
 {
 	struct mtk_share_obj __iomem *rcv_obj = scp->recv_buf;
@@ -125,7 +139,7 @@ static void scp_ipi_handler(struct mtk_scp *scp)
 		return;
 	}
 
-	memcpy_fromio(scp->share_buf, &rcv_obj->share_buf, len);
+	memcpy_fromio(scp->share_buf, (void __iomem *)rcv_obj + scp_ipi_data_offset(scp), len);
 	memset(&scp->share_buf[len], 0, scp_sizes->ipi_share_buffer_size - len);
 	handler(scp->share_buf, len, ipi_desc[id].priv);
 	scp_ipi_unlock(scp, id);
@@ -146,7 +160,7 @@ static int scp_ipi_init(struct mtk_scp *scp, const struct firmware *fw)
 	const struct mtk_scp_sizes_data *scp_sizes;
 
 	/* read the ipi buf addr from FW itself first */
-	ret = scp_elf_read_ipi_buf_addr(scp, fw, &offset);
+	ret = fw ? scp_elf_read_ipi_buf_addr(scp, fw, &offset) : -ENOENT;
 	if (ret) {
 		/* use default ipi buf addr if the FW doesn't have it */
 		offset = scp->data->ipi_buf_offset;
@@ -166,8 +180,7 @@ static int scp_ipi_init(struct mtk_scp *scp, const struct firmware *fw)
 	scp_sizes = scp->data->scp_sizes;
 	scp->recv_buf = (struct mtk_share_obj __iomem *)
 			(scp->sram_base + offset);
-	share_buf_offset = sizeof(scp->recv_buf->id)
-		+ sizeof(scp->recv_buf->len) + scp_sizes->ipi_share_buffer_size;
+	share_buf_offset = scp_ipi_data_offset(scp) + scp_sizes->ipi_share_buffer_size;
 	scp->send_buf = (struct mtk_share_obj __iomem *)
 			(scp->sram_base + offset + share_buf_offset);
 	memset_io(scp->recv_buf, 0, share_buf_offset);
@@ -929,6 +942,39 @@ static int scp_stop(struct rproc *rproc)
 	return 0;
 }
 
+/* Start firmware the bootloader has loaded. It runs from the clock. */
+static int scp_attach(struct rproc *rproc)
+{
+	struct mtk_scp *scp = rproc->priv;
+	int ret;
+
+	ret = clk_enable(scp->clk);
+	if (ret)
+		return ret;
+
+	scp->data->scp_reset_assert(scp);
+	writel(MT8183_SCP_IPC_INT_BIT | MT8183_SCP_WDT_INT_BIT,
+	       scp->cluster->reg_base + MT8183_SCP_TO_HOST);
+
+	ret = scp_ipi_init(scp, NULL);
+	if (!ret)
+		ret = scp_start(rproc);
+	if (ret)
+		clk_disable(scp->clk);
+
+	return ret;
+}
+
+static int scp_detach(struct rproc *rproc)
+{
+	struct mtk_scp *scp = rproc->priv;
+
+	scp_stop(rproc);
+	clk_disable(scp->clk);
+
+	return 0;
+}
+
 static int scp_prepare(struct rproc *rproc)
 {
 	struct mtk_scp *scp = rproc->priv;
@@ -949,6 +995,8 @@ static const struct rproc_ops scp_ops = {
 	.unprepare	= scp_unprepare,
 	.start		= scp_start,
 	.stop		= scp_stop,
+	.attach		= scp_attach,
+	.detach		= scp_detach,
 	.load		= scp_load,
 	.da_to_va	= scp_da_to_va,
 	.parse_fw	= scp_parse_fw,
@@ -1229,6 +1277,16 @@ static struct mtk_scp *scp_rproc_init(struct platform_device *pdev,
 		goto release_dev_mem;
 	}
 
+	if (scp->data->preloaded) {
+		ret = scp_ipi_register(scp, SCP_IPI_PRELOADED_READY,
+				       scp_preloaded_ready_handler, scp);
+		if (ret)
+			goto release_dev_mem;
+
+		rproc->state = RPROC_DETACHED;
+		rproc_set_feature(rproc, RPROC_FEAT_ATTACH_ON_RECOVERY);
+	}
+
 	scp_sizes = scp->data->scp_sizes;
 	scp->share_buf = kzalloc(scp_sizes->ipi_share_buffer_size, GFP_KERNEL);
 	if (!scp->share_buf) {
@@ -1465,6 +1523,12 @@ static const struct mtk_scp_sizes_data default_scp_sizes = {
 	.ipi_share_buffer_size = 288,
 };
 
+static const struct mtk_scp_sizes_data mt6765_scp_sizes = {
+	.max_dram_size = 0x500000,
+	.ipi_share_buffer_size = 272,
+	.ipi_data_offset = 16,
+};
+
 static const struct mtk_scp_sizes_data mt8188_scp_sizes = {
 	.max_dram_size = 0x800000,
 	.ipi_share_buffer_size = 600,
@@ -1478,6 +1542,20 @@ static const struct mtk_scp_sizes_data mt8188_scp_c1_sizes = {
 static const struct mtk_scp_sizes_data mt8195_scp_sizes = {
 	.max_dram_size = 0x800000,
 	.ipi_share_buffer_size = 288,
+};
+
+static const struct mtk_scp_of_data mt6765_of_data = {
+	.scp_clk_get = mt8183_scp_clk_get,
+	.scp_irq_handler = mt8183_scp_irq_handler,
+	.scp_reset_assert = mt8183_scp_reset_assert,
+	.scp_reset_deassert = mt8183_scp_reset_deassert,
+	.scp_stop = mt8183_scp_stop,
+	.scp_da_to_va = mt8183_scp_da_to_va,
+	.host_to_scp_reg = MT8183_HOST_TO_SCP,
+	.host_to_scp_int_bit = MT8183_HOST_IPC_INT_BIT,
+	.ipi_buf_offset = 0x5c0,
+	.preloaded = true,
+	.scp_sizes = &mt6765_scp_sizes,
 };
 
 static const struct mtk_scp_of_data mt8183_of_data = {
@@ -1586,6 +1664,7 @@ static const struct mtk_scp_of_data *mt8195_of_data_cores[] = {
 };
 
 static const struct of_device_id mtk_scp_of_match[] = {
+	{ .compatible = "mediatek,mt6765-scp", .data = &mt6765_of_data },
 	{ .compatible = "mediatek,mt8183-scp", .data = &mt8183_of_data },
 	{ .compatible = "mediatek,mt8186-scp", .data = &mt8186_of_data },
 	{ .compatible = "mediatek,mt8188-scp", .data = &mt8188_of_data },
@@ -1605,9 +1684,7 @@ static int __maybe_unused scp_suspend(struct device *dev)
 	/*
 	 * Only unprepare if the SCP is running and holding the clock.
 	 *
-	 * Note: `scp_ops` doesn't implement .attach() callback, hence
-	 * `rproc->state` can never be RPROC_ATTACHED.  Otherwise, it
-	 * should also be checked here.
+	 * An attached SCP keeps its clock, which it runs from.
 	 */
 	if (rproc->state == RPROC_RUNNING)
 		clk_unprepare(scp->clk);
@@ -1622,9 +1699,7 @@ static int __maybe_unused scp_resume(struct device *dev)
 	/*
 	 * Only prepare if the SCP was running and holding the clock.
 	 *
-	 * Note: `scp_ops` doesn't implement .attach() callback, hence
-	 * `rproc->state` can never be RPROC_ATTACHED.  Otherwise, it
-	 * should also be checked here.
+	 * An attached SCP keeps its clock, which it runs from.
 	 */
 	if (rproc->state == RPROC_RUNNING)
 		return clk_prepare(scp->clk);
