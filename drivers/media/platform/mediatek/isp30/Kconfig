@@ -1,0 +1,19 @@
+# SPDX-License-Identifier: GPL-2.0-only
+
+config VIDEO_MEDIATEK_ISP30_CAPTURE
+	tristate "MediaTek ISP 3.0 raw camera capture driver"
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on COMMON_CLK && OF && PM
+	depends on VIDEO_DEV
+	select GENERIC_PHY
+	select MEDIA_CONTROLLER
+	select V4L2_FWNODE
+	select VIDEO_V4L2_SUBDEV_API
+	select VIDEOBUF2_DMA_CONTIG
+	help
+	  Enable this to support the camera sensor interface (SENINF) and the
+	  raw capture engines (CAMSV) of the MT6765. They write the frames of
+	  MIPI CSI-2 sensors to memory without processing them.
+
+	  To compile this driver as a module, choose M here: the module will
+	  be called mtk-isp30-capture.
