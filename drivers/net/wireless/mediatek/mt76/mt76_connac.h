@@ -223,9 +223,14 @@ static inline bool is_connac2(struct mt76_dev *dev)
 				is_mt7902(dev);
 }
 
+static inline bool is_mt6765(struct mt76_dev *dev)
+{
+	return mt76_chip(dev) == 0x6632;
+}
+
 static inline bool is_mt7663(struct mt76_dev *dev)
 {
-	return mt76_chip(dev) == 0x7663;
+	return mt76_chip(dev) == 0x7663 || is_mt6765(dev);
 }
 
 static inline bool is_mt7915(struct mt76_dev *dev)
@@ -309,6 +314,7 @@ static inline bool is_mt76_fw_txp(struct mt76_dev *dev)
 	case 0x7928:
 	case 0x7663:
 	case 0x7622:
+	case 0x6632:
 		return false;
 	default:
 		return true;

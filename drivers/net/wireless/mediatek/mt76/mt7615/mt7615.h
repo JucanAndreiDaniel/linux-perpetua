@@ -49,6 +49,8 @@
 #define MT7663_OFFLOAD_ROM_PATCH	"mediatek/mt7663pr2h.bin"
 #define MT7663_OFFLOAD_FIRMWARE_N9	"mediatek/mt7663_n9_v3.bin"
 #define MT7663_ROM_PATCH		"mediatek/mt7663pr2h_rebb.bin"
+#define MT6765_FIRMWARE_N9		"mediatek/mt6765/WIFI_RAM_CODE_soc1_0_1_1.bin"
+
 #define MT7663_FIRMWARE_N9		"mediatek/mt7663_n9_rebb.bin"
 
 #define MT7615_EEPROM_SIZE		1024
@@ -239,6 +241,8 @@ struct mt7615_mcu_ops {
 				     struct ieee80211_sta *sta);
 };
 
+extern const struct mt7615_mcu_ops mt7615_mcu_phone_ops;
+
 struct mt7615_dev {
 	union { /* must be first */
 		struct mt76_dev mt76;
@@ -254,6 +258,9 @@ struct mt7615_dev {
 	struct ieee80211_ops *ops;
 	const struct mt7615_mcu_ops *mcu_ops;
 	struct regmap *infracfg;
+	/* MT6765: the memory shared with the connectivity subsystem */
+	void *emi;
+	size_t emi_size;
 	const u32 *reg_map;
 
 	struct work_struct mcu_work;
@@ -356,7 +363,17 @@ extern const u32 mt7663e_reg_map[__MT_BASE_MAX];
 extern const u32 mt7663_usb_sdio_reg_map[__MT_BASE_MAX];
 extern struct pci_driver mt7615_pci_driver;
 extern struct platform_driver mt7622_wmac_driver;
+extern struct platform_driver mt6765_wmac_driver;
 extern const struct mt76_testmode_ops mt7615_testmode_ops;
+
+#ifdef CONFIG_MT6765_WMAC
+int mt6765_wmac_init(struct mt7615_dev *dev);
+#else
+static inline int mt6765_wmac_init(struct mt7615_dev *dev)
+{
+	return 0;
+}
+#endif
 
 #ifdef CONFIG_MT7622_WMAC
 int mt7622_wmac_init(struct mt7615_dev *dev);
@@ -406,6 +423,23 @@ int mt7615_mcu_set_wmm(struct mt7615_dev *dev, u8 queue,
 void mt7615_mcu_rx_event(struct mt7615_dev *dev, struct sk_buff *skb);
 int mt7615_mcu_rdd_send_pattern(struct mt7615_dev *dev);
 int mt7615_mcu_fw_log_2_host(struct mt7615_dev *dev, u8 ctrl);
+int mt7615_mcu_drv_pmctrl(struct mt7615_dev *dev);
+int mt7615_mcu_fw_pmctrl(struct mt7615_dev *dev);
+int mt7615_mcu_sta_tx_ba(struct mt7615_dev *dev,
+			 struct ieee80211_ampdu_params *params, bool enable);
+int mt7615_mcu_sta_rx_ba(struct mt7615_dev *dev,
+			 struct ieee80211_ampdu_params *params, bool enable);
+int mt7615_mcu_phone_join_roc(struct mt7615_phy *phy, struct ieee80211_vif *vif,
+			      unsigned int duration);
+void mt7615_mgd_prepare_tx(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+			   struct ieee80211_prep_tx_info *info);
+void mt7615_mgd_complete_tx(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
+			    struct ieee80211_prep_tx_info *info);
+int mt7615_mcu_phone_sta_assoc(struct mt7615_phy *phy,
+			       struct ieee80211_vif *vif,
+			       struct ieee80211_sta *sta);
+int mt7615_mac_sta_event(struct mt76_dev *mdev, struct ieee80211_vif *vif,
+			 struct ieee80211_sta *sta, enum mt76_sta_event ev);
 
 static inline bool mt7615_firmware_offload(struct mt7615_dev *dev)
 {
@@ -414,7 +448,8 @@ static inline bool mt7615_firmware_offload(struct mt7615_dev *dev)
 
 static inline u16 mt7615_wtbl_size(struct mt7615_dev *dev)
 {
-	if (is_mt7663(&dev->mt76) && mt7615_firmware_offload(dev))
+	if (is_mt6765(&dev->mt76) ||
+	    (is_mt7663(&dev->mt76) && mt7615_firmware_offload(dev)))
 		return MT7663_WTBL_SIZE;
 	else
 		return MT7615_WTBL_SIZE;

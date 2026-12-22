@@ -34,6 +34,8 @@ struct mt7615_fw_trailer {
 	__le32 len;
 } __packed;
 
+#define MT_EMI_ADDR_MASK		GENMASK(23, 0)
+#define FW_FEATURE_DL_TO_EMI		BIT(7)
 #define FW_V3_COMMON_TAILER_SIZE	36
 #define FW_V3_REGION_TAILER_SIZE	40
 #define FW_START_OVERRIDE		BIT(0)
@@ -251,7 +253,7 @@ void mt7622_trigger_hif_int(struct mt7615_dev *dev, bool en)
 }
 EXPORT_SYMBOL_GPL(mt7622_trigger_hif_int);
 
-static int mt7615_mcu_drv_pmctrl(struct mt7615_dev *dev)
+int mt7615_mcu_drv_pmctrl(struct mt7615_dev *dev)
 {
 	struct mt76_phy *mphy = &dev->mt76.phy;
 	struct mt76_connac_pm *pm = &dev->pm;
@@ -261,7 +263,9 @@ static int mt7615_mcu_drv_pmctrl(struct mt7615_dev *dev)
 
 	if (is_mt7663(mdev)) {
 		/* Clear firmware own via N9 eint */
-		mt76_wr(dev, MT_PCIE_DOORBELL_PUSH, MT_CFG_LPCR_HOST_DRV_OWN);
+		if (!is_mt6765(mdev))
+			mt76_wr(dev, MT_PCIE_DOORBELL_PUSH,
+				MT_CFG_LPCR_HOST_DRV_OWN);
 		mt76_poll(dev, MT_CONN_ON_MISC, MT_CFG_LPCR_HOST_FW_OWN, 0, 3000);
 
 		addr = MT_CONN_HIF_ON_LPCTL;
@@ -303,7 +307,8 @@ static int mt7615_mcu_lp_drv_pmctrl(struct mt7615_dev *dev)
 		goto out;
 
 	for (i = 0; i < MT7615_DRV_OWN_RETRY_COUNT; i++) {
-		mt76_wr(dev, MT_PCIE_DOORBELL_PUSH, MT_CFG_LPCR_HOST_DRV_OWN);
+		mt76_wr(dev, is_mt6765(&dev->mt76) ? MT_CONN_HIF_ON_LPCTL :
+			MT_PCIE_DOORBELL_PUSH, MT_CFG_LPCR_HOST_DRV_OWN);
 		if (mt76_poll_msec(dev, MT_CONN_HIF_ON_LPCTL,
 				   MT_CFG_LPCR_HOST_FW_OWN, 0, 50))
 			break;
@@ -325,7 +330,7 @@ out:
 	return err;
 }
 
-static int mt7615_mcu_fw_pmctrl(struct mt7615_dev *dev)
+int mt7615_mcu_fw_pmctrl(struct mt7615_dev *dev)
 {
 	struct mt76_phy *mphy = &dev->mt76.phy;
 	struct mt76_connac_pm *pm = &dev->pm;
@@ -972,7 +977,7 @@ mt7615_mcu_sta_ba(struct mt7615_dev *dev,
 				     MCU_EXT_CMD(STA_REC_UPDATE), true);
 }
 
-static int
+int
 mt7615_mcu_sta_tx_ba(struct mt7615_dev *dev,
 		     struct ieee80211_ampdu_params *params,
 		     bool enable)
@@ -980,7 +985,7 @@ mt7615_mcu_sta_tx_ba(struct mt7615_dev *dev,
 	return mt7615_mcu_sta_ba(dev, params, enable, true);
 }
 
-static int
+int
 mt7615_mcu_sta_rx_ba(struct mt7615_dev *dev,
 		     struct ieee80211_ampdu_params *params,
 		     bool enable)
@@ -1231,9 +1236,25 @@ static const struct mt7615_mcu_ops uni_update_ops = {
 	.set_sta_decap_offload = mt7615_mcu_sta_uni_update_hdr_trans,
 };
 
-int mt7615_mcu_restart(struct mt76_dev *dev)
+int mt7615_mcu_restart(struct mt76_dev *mdev)
 {
-	return mt76_mcu_send_msg(dev, MCU_CMD(RESTART_DL_REQ), NULL, 0, true);
+	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+	int ret;
+
+	if (!is_mt6765(mdev))
+		return mt76_mcu_send_msg(mdev, MCU_CMD(RESTART_DL_REQ), NULL, 0,
+					 true);
+
+	ret = mt76_connac_mcu_restart(mdev);
+	if (ret)
+		return ret;
+
+	/* It needs the queues until then. */
+	if (!mt76_poll_msec(dev, MT_CONN_ON_MISC, MT_TOP_MISC2_FW_N9_RDY, 0,
+			    1000))
+		return -ETIMEDOUT;
+
+	return 0;
 }
 EXPORT_SYMBOL_GPL(mt7615_mcu_restart);
 
@@ -1532,6 +1553,24 @@ static int mt7615_mcu_cal_cache_apply(struct mt7615_dev *dev)
 				 sizeof(data), false);
 }
 
+/* The firmware runs this region from the shared memory. */
+static int mt7615_load_emi(struct mt7615_dev *dev, u32 addr, const void *data,
+			   u32 len)
+{
+	u32 offset = addr & MT_EMI_ADDR_MASK;
+
+	if (!dev->emi || offset >= dev->emi_size ||
+	    len > dev->emi_size - offset) {
+		dev_err(dev->mt76.dev, "No shared memory for 0x%08x\n", addr);
+		return -EINVAL;
+	}
+
+	memcpy(dev->emi + offset, data, len);
+	wmb(); /* before the firmware starts */
+
+	return 0;
+}
+
 static int mt7663_load_n9(struct mt7615_dev *dev, const char *name)
 {
 	u32 offset = 0, override_addr = 0, flag = FW_START_DLYCAL;
@@ -1568,6 +1607,15 @@ static int mt7663_load_n9(struct mt7615_dev *dev, const char *name)
 						   buf->feature_set, false);
 		addr = le32_to_cpu(buf->img_dest_addr);
 		len = le32_to_cpu(buf->img_size);
+
+		if (buf->feature_set & FW_FEATURE_DL_TO_EMI) {
+			ret = mt7615_load_emi(dev, addr, fw->data + offset, len);
+			if (ret)
+				goto out;
+
+			offset += len;
+			continue;
+		}
 
 		ret = mt76_connac_mcu_init_download(&dev->mt76, addr, len,
 						    mode);
@@ -1664,9 +1712,16 @@ int __mt7663_load_firmware(struct mt7615_dev *dev)
 		return -EIO;
 	}
 
-	ret = mt7663_load_rom_patch(dev, &n9_firmware);
-	if (ret)
-		return ret;
+	if (is_mt6765(&dev->mt76)) {
+		/* The connectivity subsystem has loaded the ROM patch. */
+		n9_firmware = MT6765_FIRMWARE_N9;
+		dev->fw_ver = MT7615_FIRMWARE_V2;
+		dev->mcu_ops = &mt7615_mcu_phone_ops;
+	} else {
+		ret = mt7663_load_rom_patch(dev, &n9_firmware);
+		if (ret)
+			return ret;
+	}
 
 	ret = mt7663_load_n9(dev, n9_firmware);
 	if (ret)
@@ -1726,6 +1781,7 @@ int mt7615_mcu_init(struct mt7615_dev *dev)
 		ret = mt7622_load_firmware(dev);
 		break;
 	case 0x7663:
+	case 0x6632:
 		ret = mt7663_load_firmware(dev);
 		break;
 	default:
@@ -1769,6 +1825,14 @@ int mt7615_mcu_set_eeprom(struct mt7615_dev *dev)
 	u8 *eep = (u8 *)dev->mt76.eeprom.data;
 	struct sk_buff *skb;
 	int eep_len, offset;
+
+	/* The firmware reads the fuses. */
+	if (is_mt6765(&dev->mt76)) {
+		req_hdr.buffer_mode = 0;
+		return mt76_mcu_send_msg(&dev->mt76,
+					 MCU_EXT_CMD(EFUSE_BUFFER_MODE),
+					 &req_hdr, sizeof(req_hdr), true);
+	}
 
 	switch (mt76_chip(&dev->mt76)) {
 	case 0x7622:

@@ -165,12 +165,19 @@ static void mt7622_dma_sched_init(struct mt7615_dev *dev)
 
 static void mt7663_dma_sched_init(struct mt7615_dev *dev)
 {
+	/* The MT6765 has about 100 pages for all groups. */
+	u32 quota = is_mt6765(&dev->mt76) ?
+		    FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x3) |
+		    FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0xfff) :
+		    FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x40) |
+		    FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0x800);
 	int i;
 
 	mt76_rmw(dev, MT_DMA_SHDL(MT_DMASHDL_PKT_MAX_SIZE),
 		 MT_DMASHDL_PKT_MAX_SIZE_PLE | MT_DMASHDL_PKT_MAX_SIZE_PSE,
 		 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PLE, 1) |
-		 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PSE, 8));
+		 FIELD_PREP(MT_DMASHDL_PKT_MAX_SIZE_PSE,
+			    is_mt6765(&dev->mt76) ? 0x18 : 8));
 
 	/* enable refill control group 0, 1, 2, 4, 5 */
 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_REFILL), 0xffc80000);
@@ -179,13 +186,13 @@ static void mt7663_dma_sched_init(struct mt7615_dev *dev)
 
 	/* each group min quota must larger then PLE_PKT_MAX_SIZE_NUM */
 	for (i = 0; i < 5; i++)
-		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_GROUP_QUOTA(i)),
-			FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x40) |
-			FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0x800));
+		mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_GROUP_QUOTA(i)), quota);
 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_GROUP_QUOTA(5)),
+		is_mt6765(&dev->mt76) ? quota :
 		FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x40) |
 		FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0x40));
 	mt76_wr(dev, MT_DMA_SHDL(MT_DMASHDL_GROUP_QUOTA(15)),
+		is_mt6765(&dev->mt76) ? quota :
 		FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MIN, 0x20) |
 		FIELD_PREP(MT_DMASHDL_GROUP_QUOTA_MAX, 0x20));
 

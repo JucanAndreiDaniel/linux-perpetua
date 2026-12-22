@@ -32,7 +32,9 @@ static void mt7615_pci_init_work(struct work_struct *work)
 
 static int mt7615_init_hardware(struct mt7615_dev *dev)
 {
-	u32 addr = mt7615_reg_map(dev, MT_EFUSE_BASE);
+	/* The MT6765 has no window to other addresses. */
+	u32 addr = is_mt6765(&dev->mt76) ? 0 :
+		   mt7615_reg_map(dev, MT_EFUSE_BASE);
 	int ret, idx;
 
 	mt76_wr(dev, MT_INT_SOURCE_CSR, ~0);
@@ -42,7 +44,7 @@ static int mt7615_init_hardware(struct mt7615_dev *dev)
 	if (ret < 0)
 		return ret;
 
-	if (is_mt7663(&dev->mt76)) {
+	if (is_mt7663(&dev->mt76) && !is_mt6765(&dev->mt76)) {
 		/* Reset RGU */
 		mt76_clear(dev, MT_MCU_CIRQ_IRQ_SEL(4), BIT(1));
 		mt76_set(dev, MT_MCU_CIRQ_IRQ_SEL(4), BIT(1));
@@ -80,6 +82,10 @@ int mt7615_register_device(struct mt7615_dev *dev)
 	}
 
 	ret = mt7622_wmac_init(dev);
+	if (ret)
+		return ret;
+
+	ret = mt6765_wmac_init(dev);
 	if (ret)
 		return ret;
 

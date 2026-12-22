@@ -180,6 +180,7 @@ int mt7615_mmio_probe(struct device *pdev, void __iomem *mem_base,
 		.rx_skb = mt7615_queue_rx_skb,
 		.rx_poll_complete = mt7615_rx_poll_complete,
 		.sta_add = mt7615_mac_sta_add,
+		.sta_event = mt7615_mac_sta_event,
 		.sta_remove = mt7615_mac_sta_remove,
 		.update_survey = mt7615_update_channel,
 		.set_channel = mt7615_set_channel,
@@ -208,6 +209,11 @@ int mt7615_mmio_probe(struct device *pdev, void __iomem *mem_base,
 		    (mt76_rr(dev, MT_HW_REV) & 0xff);
 	dev_dbg(mdev->dev, "ASIC revision: %04x\n", mdev->rev);
 
+	if (is_mt6765(mdev)) {
+		ops->mgd_prepare_tx = mt7615_mgd_prepare_tx;
+		ops->mgd_complete_tx = mt7615_mgd_complete_tx;
+	}
+
 	dev->bus_ops = dev->mt76.bus;
 	bus_ops = devm_kmemdup(dev->mt76.dev, dev->bus_ops, sizeof(*bus_ops),
 			       GFP_KERNEL);
@@ -228,7 +234,9 @@ int mt7615_mmio_probe(struct device *pdev, void __iomem *mem_base,
 	if (ret)
 		goto err_free_dev;
 
-	if (is_mt7663(mdev))
+	if (is_mt6765(mdev))
+		mt76_wr(dev, MT_CONN_HIF_ON_IRQ_ENABLE, 1);
+	else if (is_mt7663(mdev))
 		mt76_wr(dev, MT_PCIE_IRQ_ENABLE, 1);
 
 	ret = mt7615_register_device(dev);
@@ -256,14 +264,29 @@ static int __init mt7615_init(void)
 	if (IS_ENABLED(CONFIG_MT7622_WMAC)) {
 		ret = platform_driver_register(&mt7622_wmac_driver);
 		if (ret)
-			pci_unregister_driver(&mt7615_pci_driver);
+			goto err_pci;
 	}
 
+	if (IS_ENABLED(CONFIG_MT6765_WMAC)) {
+		ret = platform_driver_register(&mt6765_wmac_driver);
+		if (ret)
+			goto err_mt7622;
+	}
+
+	return 0;
+
+err_mt7622:
+	if (IS_ENABLED(CONFIG_MT7622_WMAC))
+		platform_driver_unregister(&mt7622_wmac_driver);
+err_pci:
+	pci_unregister_driver(&mt7615_pci_driver);
 	return ret;
 }
 
 static void __exit mt7615_exit(void)
 {
+	if (IS_ENABLED(CONFIG_MT6765_WMAC))
+		platform_driver_unregister(&mt6765_wmac_driver);
 	if (IS_ENABLED(CONFIG_MT7622_WMAC))
 		platform_driver_unregister(&mt7622_wmac_driver);
 	pci_unregister_driver(&mt7615_pci_driver);

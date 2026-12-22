@@ -278,6 +278,10 @@ void mt7615_init_txpower(struct mt7615_dev *dev,
 	struct mt76_power_limits limits;
 	u8 rate_val;
 
+	/* The firmware knows the target power from the fuses. */
+	if (is_mt6765(&dev->mt76))
+		return;
+
 	delta_idx = mt7615_eeprom_get_power_delta_index(dev, band);
 	rate_val = eep[delta_idx];
 	if ((rate_val & ~MT_EE_RATE_POWER_MASK) ==
@@ -410,8 +414,16 @@ mt7615_init_wiphy(struct ieee80211_hw *hw)
 	else
 		hw->max_tx_fragments = MT_HW_TXP_MAX_BUF_NUM;
 
-	phy->mt76->sband_2g.sband.ht_cap.cap |= IEEE80211_HT_CAP_LDPC_CODING;
-	phy->mt76->sband_5g.sband.ht_cap.cap |= IEEE80211_HT_CAP_LDPC_CODING;
+	/* The MT6765 cannot decode it. */
+	if (!is_mt6765(&phy->dev->mt76)) {
+		phy->mt76->sband_2g.sband.ht_cap.cap |=
+			IEEE80211_HT_CAP_LDPC_CODING;
+		phy->mt76->sband_5g.sband.ht_cap.cap |=
+			IEEE80211_HT_CAP_LDPC_CODING;
+	} else {
+		phy->mt76->sband_5g.sband.vht_cap.cap &=
+			~IEEE80211_VHT_CAP_RXLDPC;
+	}
 	phy->mt76->sband_5g.sband.vht_cap.cap |=
 			IEEE80211_VHT_CAP_MAX_A_MPDU_LENGTH_EXPONENT_MASK;
 }

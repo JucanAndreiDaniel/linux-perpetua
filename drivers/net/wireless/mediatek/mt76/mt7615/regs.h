@@ -69,6 +69,7 @@ enum mt7615_reg_base {
 #define MT_HIF(ofs)			((dev)->reg_map[MT_HIF_BASE] + (ofs))
 #define MT_HIF_RST			MT_HIF(0x100)
 #define MT_HIF_LOGIC_RST_N		BIT(4)
+#define MT_HIF_DMASHDL_RST_N		BIT(5)
 
 #define MT_PDMA_SLP_PROT		MT_HIF(0x154)
 #define MT_PDMA_AXI_SLPPROT_ENABLE	BIT(0)
@@ -161,6 +162,7 @@ enum mt7615_reg_base {
 
 #define MT_CSR(ofs)			((dev)->reg_map[MT_CSR_BASE] + (ofs))
 #define MT_CONN_HIF_ON_LPCTL		MT_CSR(0x000)
+#define MT_CONN_HIF_ON_IRQ_ENABLE	MT_CSR(0x008)
 
 #define MT_PLE(ofs)			((dev)->reg_map[MT_PLE_BASE] + (ofs))
 
