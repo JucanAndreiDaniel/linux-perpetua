@@ -116,7 +116,7 @@
 	#size-cells = <0>;
 	status = "okay";
 
-	panel@0 {
+	panel: panel@0 {
 		compatible = "xiaomi,dandelion-ft8006s";
 		reg = <0>;
 		backlight-gpios = <&pio 154 GPIO_ACTIVE_HIGH>;
@@ -294,10 +294,49 @@
 			bias-pull-down = <MTK_PUPD_SET_R1R0_01>;
 		};
 	};
+
+	spi3_pins: spi3-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO21__FUNC_SPI3_MI>,
+				 <PINMUX_GPIO22__FUNC_GPIO22>,
+				 <PINMUX_GPIO23__FUNC_SPI3_MO>,
+				 <PINMUX_GPIO24__FUNC_SPI3_CLK>;
+			bias-disable;
+		};
+	};
+
+	touch_pins: touch-pins {
+		pins-int {
+			pinmux = <PINMUX_GPIO0__FUNC_GPIO0>;
+			bias-disable;
+		};
+	};
 };
 
 &pwrap {
 	status = "okay";
+};
+
+&spi3 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&spi3_pins>;
+	mediatek,pad-select = <0>;
+	cs-gpios = <&pio 22 GPIO_ACTIVE_LOW>;
+	status = "okay";
+
+	touchscreen@0 {
+		compatible = "focaltech,ft8006s";
+		reg = <0>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&touch_pins>;
+		interrupts-extended = <&pio 0 IRQ_TYPE_EDGE_FALLING>;
+		firmware-name = "focaltech_aa_ts_fw_helitai.bin";
+		panel = <&panel>;
+		reset-gpios = <&pio 174 GPIO_ACTIVE_LOW>;
+		spi-max-frequency = <9600000>;
+		touchscreen-size-x = <720>;
+		touchscreen-size-y = <1600>;
+	};
 };
 
 &u2port {
