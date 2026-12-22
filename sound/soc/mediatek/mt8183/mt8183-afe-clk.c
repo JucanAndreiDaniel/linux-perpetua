@@ -6,6 +6,7 @@
 // Author: KaiChieh Chuang <kaichieh.chuang@mediatek.com>
 
 #include <linux/clk.h>
+#include <linux/of.h>
 
 #include "mt8183-afe-common.h"
 #include "mt8183-afe-clk.h"
@@ -100,7 +101,11 @@ int mt8183_init_clock(struct mtk_base_afe *afe)
 		return -ENOMEM;
 
 	for (i = 0; i < CLK_NUM; i++) {
-		afe_priv->clk[i] = devm_clk_get(afe->dev, aud_clks[i]);
+		/* MT6765 has no second PLL and no I2S master clocks. */
+		if (of_device_is_compatible(afe->dev->of_node, "mediatek,mt6765-audio"))
+			afe_priv->clk[i] = devm_clk_get_optional(afe->dev, aud_clks[i]);
+		else
+			afe_priv->clk[i] = devm_clk_get(afe->dev, aud_clks[i]);
 		if (IS_ERR(afe_priv->clk[i])) {
 			dev_err(afe->dev, "%s(), devm_clk_get %s fail, ret %ld\n",
 				__func__, aud_clks[i],

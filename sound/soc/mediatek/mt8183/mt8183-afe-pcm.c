@@ -843,7 +843,7 @@ static int mt8183_afe_pcm_dev_probe(struct platform_device *pdev)
 		goto err_pm_disable;
 	}
 
-	rstc = devm_reset_control_get(dev, "audiosys");
+	rstc = devm_reset_control_get_optional(dev, "audiosys");
 	if (IS_ERR(rstc)) {
 		ret = PTR_ERR(rstc);
 		dev_err(dev, "could not get audiosys reset:%d\n", ret);
@@ -926,6 +926,11 @@ static int mt8183_afe_pcm_dev_probe(struct platform_device *pdev)
 	INIT_LIST_HEAD(&afe->sub_dais);
 
 	for (i = 0; i < ARRAY_SIZE(dai_register_cbs); i++) {
+		/* MT6765 has no TDM output */
+		if (dai_register_cbs[i] == mt8183_dai_tdm_register &&
+		    of_device_is_compatible(dev->of_node, "mediatek,mt6765-audio"))
+			continue;
+
 		ret = dai_register_cbs[i](afe);
 		if (ret) {
 			dev_warn(dev, "dai register i %d fail, ret %d\n",
@@ -981,6 +986,7 @@ static void mt8183_afe_pcm_dev_remove(struct platform_device *pdev)
 }
 
 static const struct of_device_id mt8183_afe_pcm_dt_match[] = {
+	{ .compatible = "mediatek,mt6765-audio", },
 	{ .compatible = "mediatek,mt8183-audio", },
 	{},
 };
