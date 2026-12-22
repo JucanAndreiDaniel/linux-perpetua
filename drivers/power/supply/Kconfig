@@ -1272,6 +1272,15 @@ config CHARGER_SURFACE
 	  Microsoft Surface devices, i.e. Surface Pro 7, Surface Laptop 3,
 	  Surface Book 3, and Surface Laptop Go.
 
+config BATTERY_MT6357
+	tristate "MediaTek MT6357 battery monitor"
+	depends on MFD_MT6397 && IIO && OF
+	select ADC_BATTERY_HELPER
+	help
+	  Say Y or M here to report the voltage, current and capacity of the
+	  battery on devices with the MediaTek MT6357 PMIC. The module will be
+	  called mt6357_battery.
+
 config BATTERY_UG3105
 	tristate "uPI uG3105 battery monitor driver"
 	depends on I2C
