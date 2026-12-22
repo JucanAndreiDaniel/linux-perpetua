@@ -10,6 +10,7 @@
 
 #include <dt-bindings/clock/mt6765-clk.h>
 #include <dt-bindings/power/mt6765-power.h>
+#include <dt-bindings/reset/mediatek,mt6765-wdt.h>
 #include <dt-bindings/thermal/thermal.h>
 
 / {
@@ -703,6 +704,7 @@
 				     "mediatek,mt6589-wdt";
 			reg = <0 0x10007000 0 0x100>;
 			interrupts = <GIC_SPI 139 IRQ_TYPE_LEVEL_LOW>;
+			#reset-cells = <1>;
 		};
 
 		apmixed: clock-controller@1000c000 {
@@ -865,6 +867,24 @@
 			nvmem-cells = <&thermal_calibration>;
 			nvmem-cell-names = "calibration-data";
 			#thermal-sensor-cells = <0>;
+		};
+
+		btif: serial@1100c000 {
+			compatible = "mediatek,mt6765-btif", "mediatek,mtk-btif";
+			reg = <0 0x1100c000 0 0x1000>;
+			interrupts = <GIC_SPI 112 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&infracfg CLK_IFR_BTIF>;
+			reg-shift = <2>;
+			reg-io-width = <4>;
+			status = "disabled";
+
+			connectivity: bluetooth {
+				compatible = "mediatek,mt6765-connectivity";
+				mediatek,consys = <&consys>;
+				mediatek,infracfg = <&infracfg>;
+				power-domains = <&spm MT6765_POWER_DOMAIN_CONN>;
+				resets = <&watchdog MT6765_TOPRGU_CONN_MCU_RST>;
+			};
 		};
 
 		i2c6: i2c@1100d100 {
@@ -1100,6 +1120,18 @@
 			#address-cells = <1>;
 			#size-cells = <1>;
 
+			socinfo-data1@4c {
+				reg = <0x4c 0x4>;
+			};
+
+			socinfo-data2@60 {
+				reg = <0x60 0x4>;
+			};
+
+			socinfo-serial@140 {
+				reg = <0x140 0x10>;
+			};
+
 			thermal_calibration: calib@180 {
 				reg = <0x180 0xc>;
 			};
@@ -1254,6 +1286,11 @@
 			phys = <&mipi_tx0>;
 			phy-names = "dphy";
 			status = "disabled";
+		};
+
+		consys: syscon@18000000 {
+			compatible = "mediatek,mt6765-consys", "syscon";
+			reg = <0 0x18000000 0 0x100000>;
 		};
 	};
 };
