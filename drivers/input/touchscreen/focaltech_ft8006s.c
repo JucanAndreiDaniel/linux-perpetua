@@ -45,8 +45,10 @@
 #define FT8006S_ROM_DELAY_MS		12
 #define FT8006S_WRITE_SIZE		(SZ_32K - 16)
 
-/* The firmware file holds two applications; the second one reports touches. */
-#define FT8006S_FW_APP_OFFSET		SZ_64K
+/*
+ * The firmware file holds two applications. The second one, at 64 KiB, is for
+ * factory tests: it reports touches, but no gestures.
+ */
 #define FT8006S_FW_LEN_OFFSET		0x100
 
 /* The running firmware */
@@ -243,7 +245,6 @@ static int ft8006s_start(struct ft8006s *ts)
 {
 	struct device *dev = &ts->spi->dev;
 	const struct firmware *fw;
-	const u8 *app;
 	u16 len;
 	int ret, i;
 
@@ -252,18 +253,17 @@ static int ft8006s_start(struct ft8006s *ts)
 		return ret;
 
 	ret = -EINVAL;
-	if (fw->size < FT8006S_FW_APP_OFFSET + FT8006S_FW_LEN_OFFSET + 4)
+	if (fw->size < FT8006S_FW_LEN_OFFSET + 4)
 		goto out;
 
 	/* The length of the application, followed by its complement */
-	app = fw->data + FT8006S_FW_APP_OFFSET;
-	len = get_unaligned_be16(&app[FT8006S_FW_LEN_OFFSET]);
-	if ((len ^ get_unaligned_be16(&app[FT8006S_FW_LEN_OFFSET + 2])) != 0xffff ||
-	    len > fw->size - FT8006S_FW_APP_OFFSET)
+	len = get_unaligned_be16(&fw->data[FT8006S_FW_LEN_OFFSET]);
+	if ((len ^ get_unaligned_be16(&fw->data[FT8006S_FW_LEN_OFFSET + 2])) != 0xffff ||
+	    len > fw->size)
 		goto out;
 
 	for (i = 0; i < FT8006S_RETRIES; i++) {
-		ret = ft8006s_load(ts, app, len);
+		ret = ft8006s_load(ts, fw->data, len);
 		if (!ret)
 			break;
 	}
