@@ -1,0 +1,34 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/mediatek/mediatek,mt6765-mcdi.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6765 CPU power-down mailbox
+
+maintainers:
+  - Jucan Andrei Daniel <23665744+JucanAndreiDaniel@users.noreply.github.com>
+
+description:
+  Memory shared with the system power processor (SSPM), whose firmware switches
+  idle CPUs and clusters off and on. The idle states of the CPUs need it.
+
+properties:
+  compatible:
+    const: mediatek,mt6765-mcdi
+
+  reg:
+    maxItems: 1
+
+required:
+  - compatible
+  - reg
+
+additionalProperties: false
+
+examples:
+  - |
+    mcdi@10480000 {
+        compatible = "mediatek,mt6765-mcdi";
+        reg = <0x10480000 0x100>;
+    };
