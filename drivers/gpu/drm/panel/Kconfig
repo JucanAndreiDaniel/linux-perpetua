@@ -1656,6 +1656,16 @@ config DRM_PANEL_WIDECHIPS_WS2401
 	  480x800 display controller used in panels such as Samsung LMS380KF01.
 	  This display is used in the Samsung Galaxy Ace 2 GT-I8160 (Codina).
 
+config DRM_PANEL_XIAOMI_DANDELION_FT8006S
+	tristate "Xiaomi Redmi 9A FT8006S DSI panel"
+	depends on OF
+	depends on DRM_MIPI_DSI
+	depends on BACKLIGHT_CLASS_DEVICE
+	help
+	  Say Y here if you want to enable support for the 720x1600 LCD
+	  video mode DSI panel with the FocalTech FT8006S controller used
+	  in the Xiaomi Redmi 9A (dandelion).
+
 config DRM_PANEL_XIAOMI_PISSARRO_K16
 	tristate "Xiaomi Redmi Note 11 Pro+ 5G (K16) AMOLED DSI panel"
 	depends on OF
