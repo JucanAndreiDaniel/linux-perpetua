@@ -2,3 +2,8 @@
 # fails on any other. Every device with a handoff has this one: dt-schema's
 # own chosen.yaml does not know the child, arm/fdt-handoff.yaml describes it.
 chosen: 'fdt-handoff' does not match any of the regexes: '^framebuffer', '^pinctrl-[0-9]+$'
+# The IOMMU of MT6765 has no driver data yet; the display reads contiguous
+# memory without it.
+ovl@1400b000 (mediatek,mt6765-disp-ovl): 'iommus' is a required property
+ovl@1400c000 (mediatek,mt6765-disp-ovl-2l): 'iommus' is a required property
+rdma@1400d000 (mediatek,mt6765-disp-rdma): 'iommus' is a required property
