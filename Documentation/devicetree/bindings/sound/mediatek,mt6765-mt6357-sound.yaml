@@ -26,7 +26,8 @@ properties:
       Secondary Mic and Headset Mic.
 
   aux-devs:
-    description: Amplifiers on the outputs of the codec.
+    description:
+      Amplifiers on the outputs of the codec and the jack detection of the PMIC.
 
 required:
   - compatible
