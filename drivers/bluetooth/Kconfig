@@ -412,6 +412,21 @@ config BT_MTKSDIO
 	  Say Y here to compile support for MediaTek Bluetooth SDIO devices
 	  into the kernel or say M to compile it as module (btmtksdio).
 
+config BT_MT6765
+	tristate "MediaTek MT6765 connectivity subsystem"
+	depends on BT_HCIUART && SERIAL_DEV_BUS && OF
+	depends on ARCH_MEDIATEK || COMPILE_TEST
+	depends on MFD_SYSCON && PM
+	depends on USB || !BT_HCIBTUSB_MTK
+	select BT_HCIUART_H4
+	select BT_MTK
+	help
+	  This driver powers up the connectivity subsystem of the MediaTek
+	  MT6765 (Helio P35, G25, G35) and provides its Bluetooth.
+
+	  Say Y here to compile it into the kernel or say M to compile it as
+	  a module (btmt6765).
+
 config BT_MTKUART
 	tristate "MediaTek HCI UART driver"
 	depends on BT_HCIUART
