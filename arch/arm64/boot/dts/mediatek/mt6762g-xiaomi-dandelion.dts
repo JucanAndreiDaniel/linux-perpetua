@@ -79,6 +79,14 @@
 		#size-cells = <2>;
 		ranges;
 
+		/* The display has no IOMMU: its buffers must be contiguous. */
+		linux,cma {
+			compatible = "shared-dma-pool";
+			reusable;
+			size = <0 0x10000000>;
+			linux,cma-default;
+		};
+
 		ramoops@47c90000 {
 			compatible = "ramoops";
 			reg = <0 0x47c90000 0 0xe0000>;
@@ -103,6 +111,44 @@
 	};
 };
 
+&dsi0 {
+	#address-cells = <1>;
+	#size-cells = <0>;
+	status = "okay";
+
+	panel@0 {
+		compatible = "xiaomi,dandelion-ft8006s";
+		reg = <0>;
+		backlight-gpios = <&pio 154 GPIO_ACTIVE_HIGH>;
+		reset-gpios = <&pio 45 GPIO_ACTIVE_LOW>;
+		vpos-supply = <&lcd_vpos>;
+		vneg-supply = <&lcd_vneg>;
+
+		port {
+			panel_in: endpoint {
+				remote-endpoint = <&dsi0_out>;
+			};
+		};
+	};
+
+	ports {
+		#address-cells = <1>;
+		#size-cells = <0>;
+
+		port@0 {
+			reg = <0>;
+		};
+
+		port@1 {
+			reg = <1>;
+
+			dsi0_out: endpoint {
+				remote-endpoint = <&panel_in>;
+			};
+		};
+	};
+};
+
 &i2c5 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c5_pins>;
@@ -119,6 +165,32 @@
 	};
 };
 
+&i2c6 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c6_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	regulator@3e {
+		compatible = "ti,tps65132";
+		reg = <0x3e>;
+
+		lcd_vpos: outp {
+			regulator-name = "lcd-vpos";
+			regulator-min-microvolt = <5900000>;
+			regulator-max-microvolt = <5900000>;
+			enable-gpios = <&pio 168 GPIO_ACTIVE_HIGH>;
+		};
+
+		lcd_vneg: outn {
+			regulator-name = "lcd-vneg";
+			regulator-min-microvolt = <5900000>;
+			regulator-max-microvolt = <5900000>;
+			enable-gpios = <&pio 173 GPIO_ACTIVE_HIGH>;
+		};
+	};
+};
+
 &keypad {
 	pinctrl-names = "default";
 	pinctrl-0 = <&keypad_pins>;
@@ -128,6 +200,10 @@
 	keypad,num-columns = <9>;
 	debounce-delay-ms = <32>;
 	mediatek,keys-per-group = <1>;
+	status = "okay";
+};
+
+&mipi_tx0 {
 	status = "okay";
 };
 
@@ -165,6 +241,14 @@
 		pins-bus {
 			pinmux = <PINMUX_GPIO48__FUNC_SCL5>,
 				 <PINMUX_GPIO49__FUNC_SDA5>;
+			mediatek,pull-up-adv = <3>;
+		};
+	};
+
+	i2c6_pins: i2c6-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO161__FUNC_SCL6>,
+				 <PINMUX_GPIO162__FUNC_SDA6>;
 			mediatek,pull-up-adv = <3>;
 		};
 	};
