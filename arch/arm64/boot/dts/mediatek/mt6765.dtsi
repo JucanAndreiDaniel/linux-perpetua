@@ -10,6 +10,7 @@
 
 #include <dt-bindings/clock/mt6765-clk.h>
 #include <dt-bindings/power/mt6765-power.h>
+#include <dt-bindings/thermal/thermal.h>
 
 / {
 	compatible = "mediatek,mt6765";
@@ -27,6 +28,14 @@
 		i2c6 = &i2c6;
 		serial0 = &uart0;
 		serial1 = &uart1;
+	};
+
+	cci: cci {
+		compatible = "mediatek,mt6765-cci";
+		clocks = <&mcucfg CLK_MCU_BUS_SEL>,
+			 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
+		clock-names = "cci", "intermediate";
+		operating-points-v2 = <&cci_opp>;
 	};
 
 	cpus {
@@ -81,6 +90,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -100,6 +110,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -119,6 +130,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -138,6 +150,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -157,6 +170,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -176,6 +190,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -195,6 +210,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -214,6 +230,7 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			mediatek,cci = <&cci>;
 			#cooling-cells = <2>;
 		};
 
@@ -236,33 +253,34 @@
 		};
 	};
 
-	/*
-	 * Both clusters and the interconnect share the VPROC supply, and nothing
-	 * scales the interconnect yet: keep the voltage of the bootloader, and
-	 * leave out the faster points, which need more.
-	 */
+	/* The voltages are those of the vendor kernel for the G25 and P22 grade. */
 	cluster0_opp: opp-table-cluster0 {
 		compatible = "operating-points-v2";
 		opp-shared;
 
 		opp-900000000 {
 			opp-hz = /bits/ 64 <900000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <600000>;
+		};
+
+		opp-979000000 {
+			opp-hz = /bits/ 64 <979000000>;
+			opp-microvolt = <625000>;
 		};
 
 		opp-1085000000 {
 			opp-hz = /bits/ 64 <1085000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <656250>;
 		};
 
 		opp-1218000000 {
 			opp-hz = /bits/ 64 <1218000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <693750>;
 		};
 
 		opp-1351000000 {
 			opp-hz = /bits/ 64 <1351000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <737500>;
 		};
 
 		opp-1484000000 {
@@ -272,12 +290,52 @@
 
 		opp-1617000000 {
 			opp-hz = /bits/ 64 <1617000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <812500>;
 		};
 
 		opp-1750000000 {
 			opp-hz = /bits/ 64 <1750000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <850000>;
+		};
+
+		opp-1779000000 {
+			opp-hz = /bits/ 64 <1779000000>;
+			opp-microvolt = <887500>;
+		};
+
+		opp-1809000000 {
+			opp-hz = /bits/ 64 <1809000000>;
+			opp-microvolt = <918750>;
+		};
+
+		opp-1838000000 {
+			opp-hz = /bits/ 64 <1838000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-1868000000 {
+			opp-hz = /bits/ 64 <1868000000>;
+			opp-microvolt = <981250>;
+		};
+
+		opp-1897000000 {
+			opp-hz = /bits/ 64 <1897000000>;
+			opp-microvolt = <1012500>;
+		};
+
+		opp-1927000000 {
+			opp-hz = /bits/ 64 <1927000000>;
+			opp-microvolt = <1043750>;
+		};
+
+		opp-1961000000 {
+			opp-hz = /bits/ 64 <1961000000>;
+			opp-microvolt = <1081250>;
+		};
+
+		opp-2001000000 {
+			opp-hz = /bits/ 64 <2001000000>;
+			opp-microvolt = <1118750>;
 		};
 	};
 
@@ -285,14 +343,29 @@
 		compatible = "operating-points-v2";
 		opp-shared;
 
+		opp-400000000 {
+			opp-hz = /bits/ 64 <400000000>;
+			opp-microvolt = <600000>;
+		};
+
+		opp-501000000 {
+			opp-hz = /bits/ 64 <501000000>;
+			opp-microvolt = <643750>;
+		};
+
+		opp-542000000 {
+			opp-hz = /bits/ 64 <542000000>;
+			opp-microvolt = <656250>;
+		};
+
 		opp-643000000 {
 			opp-hz = /bits/ 64 <643000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <693750>;
 		};
 
 		opp-745000000 {
 			opp-hz = /bits/ 64 <745000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <737500>;
 		};
 
 		opp-846000000 {
@@ -302,12 +375,137 @@
 
 		opp-948000000 {
 			opp-hz = /bits/ 64 <948000000>;
-			opp-microvolt = <800000>;
+			opp-microvolt = <812500>;
 		};
 
 		opp-1050000000 {
 			opp-hz = /bits/ 64 <1050000000>;
+			opp-microvolt = <850000>;
+		};
+
+		opp-1102000000 {
+			opp-hz = /bits/ 64 <1102000000>;
+			opp-microvolt = <887500>;
+		};
+
+		opp-1155000000 {
+			opp-hz = /bits/ 64 <1155000000>;
+			opp-microvolt = <918750>;
+		};
+
+		opp-1208000000 {
+			opp-hz = /bits/ 64 <1208000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-1261000000 {
+			opp-hz = /bits/ 64 <1261000000>;
+			opp-microvolt = <981250>;
+		};
+
+		opp-1314000000 {
+			opp-hz = /bits/ 64 <1314000000>;
+			opp-microvolt = <1012500>;
+		};
+
+		opp-1367000000 {
+			opp-hz = /bits/ 64 <1367000000>;
+			opp-microvolt = <1043750>;
+		};
+
+		opp-1429000000 {
+			opp-hz = /bits/ 64 <1429000000>;
+			opp-microvolt = <1081250>;
+		};
+
+		opp-1500000000 {
+			opp-hz = /bits/ 64 <1500000000>;
+			opp-microvolt = <1118750>;
+		};
+	};
+
+	cci_opp: opp-table-cci {
+		compatible = "operating-points-v2";
+		opp-shared;
+
+		opp-300000000 {
+			opp-hz = /bits/ 64 <300000000>;
+			opp-microvolt = <600000>;
+		};
+
+		opp-339000000 {
+			opp-hz = /bits/ 64 <339000000>;
+			opp-microvolt = <625000>;
+		};
+
+		opp-392000000 {
+			opp-hz = /bits/ 64 <392000000>;
+			opp-microvolt = <656250>;
+		};
+
+		opp-459000000 {
+			opp-hz = /bits/ 64 <459000000>;
+			opp-microvolt = <693750>;
+		};
+
+		opp-525000000 {
+			opp-hz = /bits/ 64 <525000000>;
+			opp-microvolt = <737500>;
+		};
+
+		opp-592000000 {
+			opp-hz = /bits/ 64 <592000000>;
 			opp-microvolt = <800000>;
+		};
+
+		opp-658000000 {
+			opp-hz = /bits/ 64 <658000000>;
+			opp-microvolt = <812500>;
+		};
+
+		opp-724000000 {
+			opp-hz = /bits/ 64 <724000000>;
+			opp-microvolt = <850000>;
+		};
+
+		opp-763000000 {
+			opp-hz = /bits/ 64 <763000000>;
+			opp-microvolt = <887500>;
+		};
+
+		opp-801000000 {
+			opp-hz = /bits/ 64 <801000000>;
+			opp-microvolt = <918750>;
+		};
+
+		opp-839000000 {
+			opp-hz = /bits/ 64 <839000000>;
+			opp-microvolt = <950000>;
+		};
+
+		opp-877000000 {
+			opp-hz = /bits/ 64 <877000000>;
+			opp-microvolt = <981250>;
+		};
+
+		opp-915000000 {
+			opp-hz = /bits/ 64 <915000000>;
+			opp-microvolt = <1012500>;
+		};
+
+		opp-953000000 {
+			opp-hz = /bits/ 64 <953000000>;
+			opp-microvolt = <1043750>;
+		};
+
+		opp-997000000 {
+			opp-hz = /bits/ 64 <997000000>;
+			opp-microvolt = <1081250>;
+		};
+
+		opp-1048000000 {
+			opp-hz = /bits/ 64 <1048000000>;
+			opp-microvolt = <1118750>;
 		};
 	};
 
@@ -336,6 +534,36 @@
 		/* We expect bootloader will fill this reg */
 		device_type = "memory";
 		reg = <0 0x40000000 0 0>;
+	};
+
+	thermal-zones {
+		soc-thermal {
+			polling-delay-passive = <100>;
+			polling-delay = <1000>;
+			thermal-sensors = <&thermal>;
+
+			trips {
+				soc_alert: trip-alert {
+					temperature = <75000>;
+					hysteresis = <2000>;
+					type = "passive";
+				};
+
+				trip-crit {
+					temperature = <110000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+
+			cooling-maps {
+				map0 {
+					trip = <&soc_alert>;
+					cooling-device = <&cpu0 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>,
+							 <&cpu4 THERMAL_NO_LIMIT THERMAL_NO_LIMIT>;
+				};
+			};
+		};
 	};
 
 	timer {
@@ -625,6 +853,20 @@
 			status = "disabled";
 		};
 
+		thermal: thermal-sensor@1100b000 {
+			compatible = "mediatek,mt6765-thermal";
+			reg = <0 0x1100b000 0 0xc00>;
+			interrupts = <GIC_SPI 78 IRQ_TYPE_LEVEL_LOW>;
+			clocks = <&infracfg CLK_IFR_THERM>,
+				 <&infracfg CLK_IFR_AUXADC>;
+			clock-names = "therm", "auxadc";
+			mediatek,auxadc = <&auxadc>;
+			mediatek,apmixedsys = <&apmixed>;
+			nvmem-cells = <&thermal_calibration>;
+			nvmem-cell-names = "calibration-data";
+			#thermal-sensor-cells = <0>;
+		};
+
 		i2c6: i2c@1100d100 {
 			compatible = "mediatek,mt6765-i2c", "mediatek,mt8183-i2c";
 			/* The second channel; the first belongs to other masters. */
@@ -796,6 +1038,17 @@
 			clock-names = "source", "hclk", "source_cg";
 
 			status = "disabled";
+		};
+
+		efuse: efuse@11c50000 {
+			compatible = "mediatek,mt6765-efuse", "mediatek,efuse";
+			reg = <0 0x11c50000 0 0x1000>;
+			#address-cells = <1>;
+			#size-cells = <1>;
+
+			thermal_calibration: calib@180 {
+				reg = <0x180 0xc>;
+			};
 		};
 
 		mipi_tx0: dsi-phy@11c80000 {
