@@ -4,11 +4,13 @@
  *
  * The controller has no flash. It loses its firmware whenever the display
  * side is reset, so this driver follows the panel and loads the firmware
- * each time the panel has been prepared.
+ * each time the panel has been prepared. While the panel is blanked but still
+ * powered, the firmware waits for a double tap.
  *
  * Copyright (c) 2026 Jucan Andrei Daniel
  */
 
+#include <linux/completion.h>
 #include <linux/crc-ccitt.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
@@ -18,6 +20,8 @@
 #include <linux/input/touchscreen.h>
 #include <linux/interrupt.h>
 #include <linux/module.h>
+#include <linux/pm.h>
+#include <linux/pm_wakeup.h>
 #include <linux/property.h>
 #include <linux/spi/spi.h>
 #include <linux/unaligned.h>
@@ -62,14 +66,24 @@
 #define FT8006S_REPORT_LEN		90
 #define FT8006S_REPORT_ID		0x90
 
+/* The gesture part of a report, after the touches */
+#define FT8006S_REG_GESTURE		0xd0
+#define FT8006S_REPORT_GESTURE_ON	62
+#define FT8006S_REPORT_GESTURE_ID	64
+#define FT8006S_GESTURE_DOUBLE_TAP	0x24
+
 struct ft8006s {
 	struct spi_device *spi;
 	struct gpio_desc *reset_gpio;
 	struct input_dev *input;
+	struct input_dev *gesture_input;
 	struct touchscreen_properties prop;
 	struct drm_panel_follower follower;
 	const char *firmware_name;
+	struct completion resumed;
 	bool running;
+	bool gesture;
+	bool irq_wake;
 	u8 *tx;
 	u8 *rx;
 };
@@ -276,15 +290,63 @@ out:
 	return ret;
 }
 
+static int ft8006s_enter_gesture(struct ft8006s *ts)
+{
+	/* The gestures to detect; the stock driver selects them all */
+	static const u8 masks[] = { 0xd1, 0xd2, 0xd5, 0xd6, 0xd7, 0xd8 };
+	const u8 all = 0xff, on = 1;
+	u8 state;
+	int ret, i, j;
+
+	for (i = 0; i < 5; i++) {
+		for (j = 0; j < ARRAY_SIZE(masks); j++) {
+			ret = ft8006s_write(ts, masks[j], &all, 1);
+			if (ret)
+				return ret;
+		}
+		ret = ft8006s_write(ts, FT8006S_REG_GESTURE, &on, 1);
+		if (ret)
+			return ret;
+
+		fsleep(1000);
+		if (!ft8006s_read(ts, FT8006S_REG_GESTURE, &state, 1) && state == on)
+			return 0;
+	}
+
+	return -ETIMEDOUT;
+}
+
+static void ft8006s_report_gesture(struct ft8006s *ts, const u8 *report)
+{
+	if (report[FT8006S_REPORT_GESTURE_ON] != 1 ||
+	    report[FT8006S_REPORT_GESTURE_ID] != FT8006S_GESTURE_DOUBLE_TAP)
+		return;
+
+	pm_wakeup_event(&ts->spi->dev, 500);
+	input_report_key(ts->gesture_input, KEY_WAKEUP, 1);
+	input_sync(ts->gesture_input);
+	input_report_key(ts->gesture_input, KEY_WAKEUP, 0);
+	input_sync(ts->gesture_input);
+}
+
 static irqreturn_t ft8006s_irq(int irq, void *data)
 {
 	struct ft8006s *ts = data;
 	u8 report[FT8006S_REPORT_LEN];
 	unsigned int count, i;
 
+	/* A double tap that wakes the system arrives before the SPI bus is back */
+	if (!wait_for_completion_timeout(&ts->resumed, msecs_to_jiffies(2000)))
+		return IRQ_HANDLED;
+
 	if (ft8006s_read(ts, FT8006S_REG_REPORT, report, sizeof(report)) ||
 	    (report[0] & 0xf0) != FT8006S_REPORT_ID)
 		return IRQ_HANDLED;
+
+	if (ts->gesture) {
+		ft8006s_report_gesture(ts, report);
+		return IRQ_HANDLED;
+	}
 
 	/* All ones: the firmware has nothing to report */
 	count = report[1] & 0x0f;
@@ -312,10 +374,24 @@ static irqreturn_t ft8006s_irq(int irq, void *data)
 	return IRQ_HANDLED;
 }
 
+static void ft8006s_stop(struct ft8006s *ts)
+{
+	if (!ts->running)
+		return;
+
+	ts->running = false;
+	disable_irq(ts->spi->irq);
+	input_mt_sync_frame(ts->input);
+	input_sync(ts->input);
+}
+
 static int ft8006s_panel_prepared(struct drm_panel_follower *follower)
 {
 	struct ft8006s *ts = container_of(follower, struct ft8006s, follower);
 	int ret;
+
+	ft8006s_stop(ts);
+	ts->gesture = false;
 
 	ret = ft8006s_start(ts);
 	if (ret)
@@ -327,23 +403,47 @@ static int ft8006s_panel_prepared(struct drm_panel_follower *follower)
 	return 0;
 }
 
-static int ft8006s_panel_unpreparing(struct drm_panel_follower *follower)
+/* The stock driver also selects gestures before the display goes to sleep */
+static int ft8006s_panel_disabling(struct drm_panel_follower *follower)
 {
 	struct ft8006s *ts = container_of(follower, struct ft8006s, follower);
+	struct device *dev = &ts->spi->dev;
+	int ret;
 
 	if (!ts->running)
 		return 0;
 
-	ts->running = false;
-	disable_irq(ts->spi->irq);
-	input_mt_sync_frame(ts->input);
-	input_sync(ts->input);
+	ft8006s_stop(ts);
+	if (!device_may_wakeup(dev))
+		return 0;
+
+	ret = ft8006s_enter_gesture(ts);
+	if (ret) {
+		dev_warn(dev, "Failed to wait for a double tap: %d\n", ret);
+		return 0;
+	}
+
+	ts->gesture = true;
+	ts->running = true;
+	enable_irq(ts->spi->irq);
+
+	return 0;
+}
+
+static int ft8006s_panel_unpreparing(struct drm_panel_follower *follower)
+{
+	struct ft8006s *ts = container_of(follower, struct ft8006s, follower);
+
+	/* The panel stays powered for the double tap */
+	if (!ts->gesture)
+		ft8006s_stop(ts);
 
 	return 0;
 }
 
 static const struct drm_panel_follower_funcs ft8006s_follower_funcs = {
 	.panel_prepared = ft8006s_panel_prepared,
+	.panel_disabling = ft8006s_panel_disabling,
 	.panel_unpreparing = ft8006s_panel_unpreparing,
 };
 
@@ -362,6 +462,9 @@ static int ft8006s_probe(struct spi_device *spi)
 		return -ENOMEM;
 
 	ts->spi = spi;
+	init_completion(&ts->resumed);
+	complete_all(&ts->resumed);
+	spi_set_drvdata(spi, ts);
 	ts->tx = devm_kmalloc(dev, buf_len, GFP_KERNEL);
 	ts->rx = devm_kmalloc(dev, buf_len, GFP_KERNEL);
 	if (!ts->tx || !ts->rx)
@@ -390,6 +493,14 @@ static int ft8006s_probe(struct spi_device *spi)
 	if (ret)
 		return ret;
 
+	ts->gesture_input = devm_input_allocate_device(dev);
+	if (!ts->gesture_input)
+		return -ENOMEM;
+
+	ts->gesture_input->name = "FocalTech FT8006S gestures";
+	ts->gesture_input->id.bustype = BUS_SPI;
+	input_set_capability(ts->gesture_input, EV_KEY, KEY_WAKEUP);
+
 	ret = devm_request_threaded_irq(dev, spi->irq, NULL, ft8006s_irq,
 					IRQF_ONESHOT | IRQF_NO_AUTOEN, dev_name(dev), ts);
 	if (ret)
@@ -399,6 +510,16 @@ static int ft8006s_probe(struct spi_device *spi)
 	if (ret)
 		return ret;
 
+	ret = input_register_device(ts->gesture_input);
+	if (ret)
+		return ret;
+
+	if (device_property_read_bool(dev, "wakeup-source")) {
+		ret = devm_device_init_wakeup(dev);
+		if (ret)
+			return ret;
+	}
+
 	ts->follower.funcs = &ft8006s_follower_funcs;
 	ret = devm_drm_panel_add_follower(dev, &ts->follower);
 	if (ret)
@@ -406,6 +527,30 @@ static int ft8006s_probe(struct spi_device *spi)
 
 	return 0;
 }
+
+static int ft8006s_suspend(struct device *dev)
+{
+	struct ft8006s *ts = dev_get_drvdata(dev);
+
+	reinit_completion(&ts->resumed);
+	ts->irq_wake = ts->gesture && !enable_irq_wake(ts->spi->irq);
+
+	return 0;
+}
+
+static int ft8006s_resume(struct device *dev)
+{
+	struct ft8006s *ts = dev_get_drvdata(dev);
+
+	if (ts->irq_wake)
+		disable_irq_wake(ts->spi->irq);
+	ts->irq_wake = false;
+	complete_all(&ts->resumed);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(ft8006s_pm_ops, ft8006s_suspend, ft8006s_resume);
 
 static const struct of_device_id ft8006s_of_match[] = {
 	{ .compatible = "focaltech,ft8006s" },
@@ -423,6 +568,7 @@ static struct spi_driver ft8006s_driver = {
 	.driver = {
 		.name = "focaltech_ft8006s",
 		.of_match_table = ft8006s_of_match,
+		.pm = pm_sleep_ptr(&ft8006s_pm_ops),
 	},
 	.probe = ft8006s_probe,
 	.id_table = ft8006s_id,
