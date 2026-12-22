@@ -382,43 +382,6 @@ static void bq256xx_usb_work(struct work_struct *data)
 	}
 }
 
-static const struct reg_default bq2560x_reg_defs[] = {
-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0xa2},
-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x22},
-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x58},
-	{BQ256XX_CHARGER_CONTROL_1, 0x9f},
-	{BQ256XX_CHARGER_CONTROL_2, 0x66},
-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
-};
-
-static const struct reg_default bq25611d_reg_defs[] = {
-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0x91},
-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x12},
-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x40},
-	{BQ256XX_CHARGER_CONTROL_1, 0x9e},
-	{BQ256XX_CHARGER_CONTROL_2, 0xe6},
-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
-	{BQ256XX_PART_INFORMATION, 0x54},
-	{BQ256XX_CHARGER_CONTROL_4, 0x75},
-};
-
-static const struct reg_default bq25618_619_reg_defs[] = {
-	{BQ256XX_INPUT_CURRENT_LIMIT, 0x17},
-	{BQ256XX_CHARGER_CONTROL_0, 0x1a},
-	{BQ256XX_CHARGE_CURRENT_LIMIT, 0x91},
-	{BQ256XX_PRECHG_AND_TERM_CURR_LIM, 0x12},
-	{BQ256XX_BATTERY_VOLTAGE_LIMIT, 0x40},
-	{BQ256XX_CHARGER_CONTROL_1, 0x9e},
-	{BQ256XX_CHARGER_CONTROL_2, 0xe6},
-	{BQ256XX_CHARGER_CONTROL_3, 0x4c},
-	{BQ256XX_PART_INFORMATION, 0x2c},
-	{BQ256XX_CHARGER_CONTROL_4, 0x75},
-};
-
 static int bq256xx_get_state(struct bq256xx_device *bq,
 				struct bq256xx_state *state)
 {
@@ -1279,9 +1242,7 @@ static const struct regmap_config bq25600_regmap_config = {
 	.val_bits = 8,
 
 	.max_register = BQ256XX_PART_INFORMATION,
-	.reg_defaults	= bq2560x_reg_defs,
-	.num_reg_defaults = ARRAY_SIZE(bq2560x_reg_defs),
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_MAPLE,
 	.volatile_reg = bq256xx_is_volatile_reg,
 };
 
@@ -1290,9 +1251,7 @@ static const struct regmap_config bq25611d_regmap_config = {
 	.val_bits = 8,
 
 	.max_register = BQ256XX_CHARGER_CONTROL_4,
-	.reg_defaults	= bq25611d_reg_defs,
-	.num_reg_defaults = ARRAY_SIZE(bq25611d_reg_defs),
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_MAPLE,
 	.volatile_reg = bq256xx_is_volatile_reg,
 };
 
@@ -1301,9 +1260,7 @@ static const struct regmap_config bq25618_619_regmap_config = {
 	.val_bits = 8,
 
 	.max_register = BQ256XX_CHARGER_CONTROL_4,
-	.reg_defaults	= bq25618_619_reg_defs,
-	.num_reg_defaults = ARRAY_SIZE(bq25618_619_reg_defs),
-	.cache_type = REGCACHE_FLAT,
+	.cache_type = REGCACHE_MAPLE,
 	.volatile_reg = bq256xx_is_volatile_reg,
 };
 
