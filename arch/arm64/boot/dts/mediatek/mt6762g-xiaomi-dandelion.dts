@@ -234,6 +234,12 @@
 	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
 	interrupt-controller;
 	#interrupt-cells = <2>;
+
+	/* Holding the power key restarts a phone that hangs. */
+	keys {
+		mediatek,long-press-mode = <1>;
+		power-off-time-sec = <1>;
+	};
 };
 
 &mt6357_vdram_reg {
