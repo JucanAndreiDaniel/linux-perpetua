@@ -33,6 +33,8 @@
 #define I2C_ACKERR			(1 << 1)
 #define I2C_TRANSAC_COMP		(1 << 0)
 #define I2C_TRANSAC_START		(1 << 0)
+#define I2C_RESUME_ARBIT		(1 << 1)
+#define I2C_FIFO_ADDR_CLR_MCH		(1 << 2)
 #define I2C_RS_MUL_CNFG			(1 << 15)
 #define I2C_RS_MUL_TRIG			(1 << 14)
 #define I2C_DCM_DISABLE			0x0000
@@ -269,6 +271,7 @@ struct mtk_i2c_compatible {
 	unsigned char dma_sync: 1;
 	unsigned char ltiming_adjust: 1;
 	unsigned char apdma_sync: 1;
+	unsigned char multi_channel: 1;
 	unsigned char max_dma_support;
 };
 
@@ -288,6 +291,7 @@ struct mtk_i2c_ac_timing {
 struct mtk_i2c {
 	struct i2c_adapter adap;	/* i2c host adapter */
 	struct device *dev;
+	void __iomem *first_channel;	/* set for a later channel of a block */
 	struct completion msg_complete;
 	struct i2c_timings timing_info;
 
@@ -483,6 +487,21 @@ static const struct mtk_i2c_compatible mt8183_compat = {
 	.max_dma_support = 33,
 };
 
+static const struct mtk_i2c_compatible mt6765_compat = {
+	.quirks = &mt8183_i2c_quirks,
+	.regs = mt_i2c_regs_v2,
+	.pmic_i2c = 0,
+	.dcm = 0,
+	.auto_restart = 0,
+	.aux_len_reg = 1,
+	.timing_adjust = 1,
+	.dma_sync = 1,
+	.ltiming_adjust = 1,
+	.apdma_sync = 0,
+	.multi_channel = 1,
+	.max_dma_support = 33,
+};
+
 static const struct mtk_i2c_compatible mt8186_compat = {
 	.regs = mt_i2c_regs_v2,
 	.pmic_i2c = 0,
@@ -532,6 +551,7 @@ static const struct of_device_id mtk_i2c_of_match[] = {
 	{ .compatible = "mediatek,mt7986-i2c", .data = &mt7986_compat },
 	{ .compatible = "mediatek,mt8168-i2c", .data = &mt8168_compat },
 	{ .compatible = "mediatek,mt8173-i2c", .data = &mt8173_compat },
+	{ .compatible = "mediatek,mt6765-i2c", .data = &mt6765_compat },
 	{ .compatible = "mediatek,mt8183-i2c", .data = &mt8183_compat },
 	{ .compatible = "mediatek,mt8186-i2c", .data = &mt8186_compat },
 	{ .compatible = "mediatek,mt8188-i2c", .data = &mt8188_compat },
@@ -993,6 +1013,18 @@ static void i2c_dump_register(struct mtk_i2c *i2c)
 		readl(i2c->pdmabase + OFFSET_RX_4G_MODE));
 }
 
+/*
+ * A failed transfer on a later channel leaves the arbitration between the
+ * channels stopped. The first channel starts it again.
+ */
+static void mtk_i2c_recover(struct mtk_i2c *i2c)
+{
+	mtk_i2c_init_hw(i2c);
+	if (i2c->first_channel)
+		writew(I2C_RESUME_ARBIT,
+		       i2c->first_channel + i2c->dev_comp->regs[OFFSET_START]);
+}
+
 static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 			       int num, int left_num)
 {
@@ -1038,6 +1070,17 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 			       OFFSET_DEBUGCTRL);
 	}
 
+	if (i2c->first_channel) {
+		/* A failed transfer leaves the handshake with the DMA half done. */
+		mtk_i2c_writew(i2c, 0x00, OFFSET_DEBUGCTRL);
+		writel(I2C_DMA_HANDSHAKE_RST | I2C_DMA_HARD_RST, i2c->pdmabase + OFFSET_RST);
+		udelay(10);
+		writel(I2C_DMA_CLR_FLAG, i2c->pdmabase + OFFSET_RST);
+		mtk_i2c_writew(i2c, I2C_HANDSHAKE_RST, OFFSET_SOFTRESET);
+		mtk_i2c_writew(i2c, I2C_CHN_CLR_FLAG, OFFSET_SOFTRESET);
+		mtk_i2c_writew(i2c, I2C_RELIABILITY | I2C_DMAACK_ENABLE, OFFSET_DEBUGCTRL);
+	}
+
 	control_reg = mtk_i2c_readw(i2c, OFFSET_CONTROL) &
 			~(I2C_CONTROL_DIR_CHANGE | I2C_CONTROL_RS);
 	if ((i2c->speed_hz > I2C_MAX_FAST_MODE_PLUS_FREQ) || (left_num >= 1))
@@ -1055,10 +1098,14 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 	mtk_i2c_writew(i2c, restart_flag | I2C_HS_NACKERR | I2C_ACKERR |
 			    I2C_ARB_LOST | I2C_TRANSAC_COMP, OFFSET_INTR_STAT);
 
-	mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR, OFFSET_FIFO_ADDR_CLR);
+	mtk_i2c_writew(i2c, I2C_FIFO_ADDR_CLR |
+			    (i2c->first_channel ? I2C_FIFO_ADDR_CLR_MCH : 0),
+		       OFFSET_FIFO_ADDR_CLR);
 
 	/* Enable interrupt */
-	mtk_i2c_writew(i2c, restart_flag | I2C_HS_NACKERR | I2C_ACKERR |
+	/* On a later channel an unanswered address also ends in completion. */
+	mtk_i2c_writew(i2c, restart_flag |
+			    (i2c->first_channel ? 0 : I2C_HS_NACKERR | I2C_ACKERR) |
 			    I2C_ARB_LOST | I2C_TRANSAC_COMP, OFFSET_INTR_MASK);
 
 	/* Set transfer and transaction len */
@@ -1204,11 +1251,11 @@ static int mtk_i2c_do_transfer(struct mtk_i2c *i2c, struct i2c_msg *msgs,
 	if (ret == 0) {
 		dev_dbg(i2c->dev, "addr: %x, transfer timeout\n", msgs->addr);
 		i2c_dump_register(i2c);
-		mtk_i2c_init_hw(i2c);
+		mtk_i2c_recover(i2c);
 		ret = -ETIMEDOUT;
 	} else if (i2c->irq_stat & (I2C_HS_NACKERR | I2C_ACKERR)) {
 		dev_dbg(i2c->dev, "addr: %x, transfer ACK error\n", msgs->addr);
-		mtk_i2c_init_hw(i2c);
+		mtk_i2c_recover(i2c);
 		ret = -ENXIO;
 	} else {
 		ret = 0;
@@ -1385,6 +1432,7 @@ static int mtk_i2c_parse_dt(struct device_node *np, struct mtk_i2c *i2c)
 static int mtk_i2c_probe(struct platform_device *pdev)
 {
 	int ret = 0;
+	struct resource *res;
 	struct mtk_i2c *i2c;
 	int i, irq, speed_clk;
 
@@ -1392,7 +1440,7 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 	if (!i2c)
 		return -ENOMEM;
 
-	i2c->base = devm_platform_get_and_ioremap_resource(pdev, 0, NULL);
+	i2c->base = devm_platform_get_and_ioremap_resource(pdev, 0, &res);
 	if (IS_ERR(i2c->base))
 		return PTR_ERR(i2c->base);
 
@@ -1407,6 +1455,11 @@ static int mtk_i2c_probe(struct platform_device *pdev)
 	init_completion(&i2c->msg_complete);
 
 	i2c->dev_comp = of_device_get_match_data(&pdev->dev);
+	if (i2c->dev_comp->multi_channel && offset_in_page(res->start)) {
+		i2c->first_channel = devm_ioremap(&pdev->dev, res->start & PAGE_MASK, SZ_256);
+		if (!i2c->first_channel)
+			return -ENOMEM;
+	}
 	i2c->adap.dev.of_node = pdev->dev.of_node;
 	i2c->dev = &pdev->dev;
 	i2c->adap.dev.parent = &pdev->dev;
