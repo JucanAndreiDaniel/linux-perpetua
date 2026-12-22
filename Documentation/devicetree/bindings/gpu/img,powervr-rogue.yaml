@@ -29,6 +29,11 @@ properties:
           - const: img,img-rogue
       - items:
           - enum:
+              - mediatek,mt6765-gpu
+          - const: img,img-ge8320
+          - const: img,img-rogue
+      - items:
+          - enum:
               - ti,am62-gpu
           - const: img,img-axe-1-16m
           # This deprecated element must be kept around to allow old kernels to
