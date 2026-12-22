@@ -9,6 +9,7 @@
 /dts-v1/;
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/iio/adc/mediatek,mt6357-auxadc.h>
 #include <dt-bindings/input/input.h>
 #include <dt-bindings/leds/common.h>
 #include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
@@ -31,6 +32,17 @@
 		constant-charge-voltage-max-microvolt = <4368000>;
 		precharge-current-microamp = <180000>;
 		charge-term-current-microamp = <180000>;
+		factory-internal-resistance-micro-ohms = <100000>;
+		ocv-capacity-celsius = <25>;
+		ocv-capacity-table-0 = <4370000 100>, <4314000 95>, <4257000 90>,
+				       <4198000 85>, <4142000 80>, <4088000 75>,
+				       <4039000 70>, <3995000 65>, <3952000 60>,
+				       <3892000 55>, <3859000 50>, <3839000 45>,
+				       <3819000 40>, <3803000 35>, <3787000 30>,
+				       <3765000 25>, <3745000 20>, <3718000 15>,
+				       <3693000 10>, <3690000 8>, <3679000 6>,
+				       <3649000 5>, <3601000 4>, <3537000 3>,
+				       <3444000 2>, <3282000 1>, <2990000 0>;
 	};
 
 	aliases {
@@ -109,6 +121,11 @@
 		min-microvolt = <1200000>;
 		max-microvolt = <3000000>;
 	};
+};
+
+&cci {
+	proc-supply = <&mt6357_vproc_reg>;
+	sram-supply = <&mt6357_vsram_proc_reg>;
 };
 
 &cpu0 {
@@ -199,7 +216,7 @@
 	clock-frequency = <100000>;
 	status = "okay";
 
-	charger@6b {
+	charger: charger@6b {
 		compatible = "ti,bq25601";
 		reg = <0x6b>;
 		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_FALLING>;
@@ -274,6 +291,15 @@
 	interrupts = <144 IRQ_TYPE_LEVEL_HIGH>;
 	interrupt-controller;
 	#interrupt-cells = <2>;
+
+	battery {
+		compatible = "mediatek,mt6357-battery";
+		io-channels = <&pmic_adc MT6357_AUXADC_BATADC>;
+		io-channel-names = "voltage";
+		shunt-resistor-micro-ohms = <10000>;
+		monitored-battery = <&battery>;
+		power-supplies = <&charger>;
+	};
 
 	/* Holding the power key restarts a phone that hangs. */
 	keys {
