@@ -519,3 +519,8 @@
 	dr_mode = "peripheral";
 	status = "okay";
 };
+
+&wifi {
+	memory-region = <&consys_mem>;
+	status = "okay";
+};
