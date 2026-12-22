@@ -10,6 +10,7 @@
 
 #include <dt-bindings/gpio/gpio.h>
 #include <dt-bindings/input/input.h>
+#include <dt-bindings/leds/common.h>
 #include <dt-bindings/pinctrl/mediatek,mt6765-pinfunc.h>
 
 #include "mt6765.dtsi"
@@ -62,6 +63,17 @@
 		};
 	};
 
+	leds {
+		compatible = "gpio-leds";
+
+		led-torch {
+			function = LED_FUNCTION_TORCH;
+			color = <LED_COLOR_ID_WHITE>;
+			gpios = <&pio 150 GPIO_ACTIVE_HIGH>;
+			default-state = "off";
+		};
+	};
+
 	reserved-memory {
 		#address-cells = <2>;
 		#size-cells = <2>;
@@ -83,6 +95,12 @@
 		};
 	};
 
+	vibrator {
+		compatible = "regulator-haptic";
+		haptic-supply = <&mt6357_vibr_reg>;
+		min-microvolt = <1200000>;
+		max-microvolt = <3000000>;
+	};
 };
 
 &i2c5 {
