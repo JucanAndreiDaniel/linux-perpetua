@@ -42,7 +42,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		bootargs = "rdinit=/init earlycon=mtk8250,0x11002000 console=ttyS0,921600n1 console=tty0 panic=10 clk_ignore_unused regulator_ignore_unused";
+		bootargs = "rdinit=/init earlycon=mtk8250,0x11002000 console=ttyS0,921600n1 console=tty0 panic=10 clk_ignore_unused regulator_ignore_unused powervr.exp_hw_support=1";
 		stdout-path = "serial0:921600n8";
 
 		/* The bootloader leaves the panel scanning out this buffer. */
@@ -147,6 +147,10 @@
 			};
 		};
 	};
+};
+
+&gpu {
+	status = "okay";
 };
 
 &i2c5 {
