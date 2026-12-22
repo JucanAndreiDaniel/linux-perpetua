@@ -740,6 +740,14 @@ static int mtk_dsi_poweron(struct mtk_dsi *dsi)
 		       dsi->regs + dsi->driver_data->reg_shadow_dbg_off);
 
 	mtk_dsi_reset_engine(dsi);
+
+	/*
+	 * The engine reset keeps the mode, and a bootloader that shows a logo
+	 * leaves video mode set. Transfers before the stream starts would then
+	 * wait for the end of a frame that never comes.
+	 */
+	mtk_dsi_set_cmd_mode(dsi);
+
 	mtk_dsi_phy_timconfig(dsi);
 
 	mtk_dsi_ps_control(dsi, true);
