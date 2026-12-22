@@ -271,6 +271,106 @@
 	status = "okay";
 };
 
+&camera {
+	phys = <&csi1_rx>, <&csi2_rx>;
+	phy-names = "csi1", "csi2";
+	status = "okay";
+};
+
+&csi1_port {
+	csi1_in: endpoint {
+		clock-lanes = <2>;
+		data-lanes = <1 3 0 4>;
+		remote-endpoint = <&rear_camera_out>;
+	};
+};
+
+&csi1_rx {
+	status = "okay";
+};
+
+&csi2_port {
+	csi2_in: endpoint {
+		clock-lanes = <2>;
+		data-lanes = <1 3>;
+		remote-endpoint = <&front_camera_out>;
+	};
+};
+
+&csi2_rx {
+	status = "okay";
+};
+
+&i2c2 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c2_pins>;
+	clock-frequency = <400000>;
+	status = "okay";
+
+	/* A Chipnext CN3927, which works like this one */
+	rear_camera_lens: lens@c {
+		compatible = "dongwoon,dw9714";
+		reg = <0x0c>;
+		vcc-supply = <&mt6357_vldo28_reg>;
+	};
+
+	rear_camera: camera@20 {
+		compatible = "hynix,hi1337";
+		reg = <0x20>;
+		clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG_SEL>;
+		assigned-clock-parents = <&topckgen CLK_TOP_USB20_192M_D8>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&rear_camera_pins>;
+		reset-gpios = <&pio 101 GPIO_ACTIVE_LOW>;
+		lens-focus = <&rear_camera_lens>;
+		dovdd-supply = <&mt6357_vcamio_reg>;
+		avdd-supply = <&mt6357_vcama_reg>;
+		dvdd-supply = <&mt6357_vcamd_reg>;
+		orientation = <1>;
+		rotation = <270>;
+
+		port {
+			rear_camera_out: endpoint {
+				data-lanes = <1 2 3 4>;
+				link-frequencies = /bits/ 64 <720000000 360000000>;
+				remote-endpoint = <&csi1_in>;
+			};
+		};
+	};
+};
+
+&i2c4 {
+	pinctrl-names = "default";
+	pinctrl-0 = <&i2c4_pins>;
+	clock-frequency = <100000>;
+	status = "okay";
+
+	front_camera: camera@3f {
+		compatible = "galaxycore,gc5035";
+		reg = <0x3f>;
+		clocks = <&topckgen CLK_TOP_CAMTG1_SEL>;
+		assigned-clocks = <&topckgen CLK_TOP_CAMTG1_SEL>;
+		assigned-clock-parents = <&clk26m>;
+		pinctrl-names = "default";
+		pinctrl-0 = <&front_camera_pins>;
+		reset-gpios = <&pio 102 GPIO_ACTIVE_LOW>;
+		dovdd-supply = <&mt6357_vcamio_reg>;
+		avdd-supply = <&mt6357_vcama_reg>;
+		dvdd-supply = <&mt6357_vcamd_reg>;
+		orientation = <0>;
+		rotation = <90>;
+
+		port {
+			front_camera_out: endpoint {
+				data-lanes = <1 2>;
+				link-frequencies = /bits/ 64 <448500000 224250000>;
+				remote-endpoint = <&csi2_in>;
+			};
+		};
+	};
+};
+
 &i2c5 {
 	pinctrl-names = "default";
 	pinctrl-0 = <&i2c5_pins>;
@@ -385,6 +485,7 @@
 		io-channel-names = "voltage";
 		shunt-resistor-micro-ohms = <10000>;
 		monitored-battery = <&battery>;
+		power-supplies = <&charger>;
 	};
 
 	/* Holding the power key restarts a phone that hangs. */
@@ -395,6 +496,11 @@
 };
 
 /* The card slot runs at 3.0 V, as in the stock kernel. */
+/* The analogue supply of both cameras */
+&mt6357_vcama_reg {
+	regulator-min-microvolt = <2800000>;
+};
+
 &mt6357_vmc_reg {
 	regulator-max-microvolt = <3000000>;
 };
@@ -446,6 +552,42 @@
 				 <PINMUX_GPIO119__FUNC_CONN_WF_CTRL2>,
 				 <PINMUX_GPIO120__FUNC_CONN_WB_PTA>,
 				 <PINMUX_GPIO121__FUNC_CONN_HRST_B>;
+		};
+	};
+
+	i2c2_pins: i2c2-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO103__FUNC_SCL2>,
+				 <PINMUX_GPIO104__FUNC_SDA2>;
+			mediatek,pull-up-adv = <3>;
+		};
+	};
+
+	i2c4_pins: i2c4-pins {
+		pins-bus {
+			pinmux = <PINMUX_GPIO105__FUNC_SCL4>,
+				 <PINMUX_GPIO106__FUNC_SDA4>;
+			mediatek,pull-up-adv = <1>;
+		};
+	};
+
+	rear_camera_pins: rear-camera-pins {
+		pins-clk {
+			pinmux = <PINMUX_GPIO99__FUNC_CMMCLK0>;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO101__FUNC_GPIO101>;
+		};
+	};
+
+	front_camera_pins: front-camera-pins {
+		pins-clk {
+			pinmux = <PINMUX_GPIO100__FUNC_CMMCLK1>;
+		};
+
+		pins-reset {
+			pinmux = <PINMUX_GPIO102__FUNC_GPIO102>;
 		};
 	};
 
