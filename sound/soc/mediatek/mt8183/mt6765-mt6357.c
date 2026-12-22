@@ -6,6 +6,7 @@
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
+#include <sound/jack.h>
 #include <sound/soc.h>
 
 #include "../common/mtk-soc-card.h"
@@ -68,6 +69,34 @@ static const struct snd_kcontrol_new mt6765_mt6357_controls[] = {
 	SOC_DAPM_PIN_SWITCH("Headset Mic"),
 };
 
+static struct snd_soc_jack_pin mt6765_mt6357_jack_pins[] = {
+	{ .pin = "Headphone", .mask = SND_JACK_HEADPHONE },
+	{ .pin = "Headset Mic", .mask = SND_JACK_MICROPHONE },
+};
+
+static int mt6765_mt6357_late_probe(struct snd_soc_card *card)
+{
+	struct snd_soc_jack *jack = snd_soc_card_get_drvdata(card);
+	struct snd_soc_component *component;
+	int ret;
+
+	for_each_card_components(card, component)
+		if (component->driver->set_jack)
+			break;
+	if (list_entry_is_head(component, &card->component_dev_list, card_list))
+		return 0;
+
+	ret = snd_soc_card_jack_new_pins(card, "Headset Jack",
+					 SND_JACK_HEADSET | SND_JACK_BTN_0 |
+					 SND_JACK_BTN_1 | SND_JACK_BTN_2,
+					 jack, mt6765_mt6357_jack_pins,
+					 ARRAY_SIZE(mt6765_mt6357_jack_pins));
+	if (ret)
+		return ret;
+
+	return snd_soc_component_set_jack(component, jack, NULL);
+}
+
 static struct snd_soc_card mt6765_mt6357_card = {
 	.name = "mt6765_mt6357",
 	.driver_name = "mt6765_mt6357",
@@ -79,6 +108,7 @@ static struct snd_soc_card mt6765_mt6357_card = {
 	.controls = mt6765_mt6357_controls,
 	.num_controls = ARRAY_SIZE(mt6765_mt6357_controls),
 	.fully_routed = true,
+	.late_probe = mt6765_mt6357_late_probe,
 };
 
 static int mt6765_mt6357_probe(struct platform_device *pdev)
@@ -87,9 +117,15 @@ static int mt6765_mt6357_probe(struct platform_device *pdev)
 	struct device *dev = &pdev->dev;
 	struct device_node *platform;
 	struct snd_soc_dai_link *link;
+	struct snd_soc_jack *jack;
 	int i, ret;
 
+	jack = devm_kzalloc(dev, sizeof(*jack), GFP_KERNEL);
+	if (!jack)
+		return -ENOMEM;
+
 	card->dev = dev;
+	snd_soc_card_set_drvdata(card, jack);
 
 	ret = snd_soc_of_parse_card_name(card, "model");
 	if (ret)
