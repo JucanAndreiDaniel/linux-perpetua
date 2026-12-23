@@ -638,6 +638,8 @@ static int mtk_cpufreq_init(struct cpufreq_policy *policy)
 	policy->driver_data = info;
 	policy->clk = info->cpu_clk;
 	policy->suspend_freq = dev_pm_opp_get_suspend_opp_freq(info->cpu_dev) / 1000;
+	policy->cpuinfo.transition_latency =
+		dev_pm_opp_get_max_transition_latency(info->cpu_dev);
 
 	return 0;
 }
