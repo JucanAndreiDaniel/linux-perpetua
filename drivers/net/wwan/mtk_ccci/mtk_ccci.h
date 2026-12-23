@@ -14,6 +14,7 @@
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
 #include <linux/regmap.h>
+#include <linux/regulator/consumer.h>
 #include <linux/skbuff.h>
 #include <linux/spinlock.h>
 #include <linux/types.h>
@@ -349,6 +350,7 @@ struct ccci_smem_region {
 
 struct mtk_ccci;
 struct mtk_ccci_dpmaif;
+struct mtk_ccci_cldma;
 
 struct ccci_smem_template {
 	u32 id;
@@ -380,6 +382,8 @@ struct mtk_ccci_soc {
 	/* Let the powered modem run */
 	int (*release)(struct mtk_ccci *md);
 };
+
+extern const struct mtk_ccci_soc mt6765_ccci_soc;
 
 struct mtk_ccci_queue {
 	struct mtk_ccci *md;
@@ -479,6 +483,7 @@ struct mtk_ccci {
 
 	/* DPMAIF IP data plane */
 	struct mtk_ccci_dpmaif *dpmaif;
+	struct mtk_ccci_cldma *cldma;
 };
 
 /* Core helpers */
@@ -518,5 +523,10 @@ int mtk_ccci_dpmaif_init(struct mtk_ccci *md);
 void mtk_ccci_dpmaif_fini(struct mtk_ccci *md);
 int mtk_ccci_dpmaif_start(struct mtk_ccci *md);
 void mtk_ccci_dpmaif_stop(struct mtk_ccci *md);
+
+/* The older CLDMA data plane (mtk_ccci_cldma.c) */
+int mtk_ccci_cldma_init(struct mtk_ccci *md);
+int mtk_ccci_cldma_start(struct mtk_ccci *md);
+void mtk_ccci_cldma_stop(struct mtk_ccci *md);
 
 #endif /* __MTK_CCCI_H__ */
