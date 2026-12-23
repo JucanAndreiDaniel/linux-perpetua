@@ -63,6 +63,11 @@ properties:
     description: A phandle to USB power domain node to control USB's MTCMOS
     maxItems: 1
 
+  power-supplies:
+    description:
+      The charger that senses VBUS, for boards where the controller cannot.
+    maxItems: 1
+
   connector:
     $ref: /schemas/connector/usb-connector.yaml#
     description: Connector for dual role switch
