@@ -50,6 +50,9 @@ properties:
     const: 0
     description: The subsystem powers Wi-Fi.
 
+  lna-supply:
+    description: The supply or switch of the amplifier at the GNSS antenna.
+
   vcn18-supply:
     description: The 1.8 V supply of the radio die.
 
