@@ -97,6 +97,13 @@ static const struct snd_soc_dapm_widget mt6765_mt6357_widgets[] = {
 	SND_SOC_DAPM_MIC("Internal Mic", NULL),
 	SND_SOC_DAPM_MIC("Secondary Mic", NULL),
 	SND_SOC_DAPM_MIC("Headset Mic", NULL),
+	SND_SOC_DAPM_SPK("Modem Uplink", NULL),
+	SND_SOC_DAPM_MIC("Modem Downlink", NULL),
+};
+
+static const struct snd_soc_dapm_route mt6765_mt6357_routes[] = {
+	{ "Modem Uplink", NULL, "AFE_TO_MD1" },
+	{ "MD1_TO_AFE", NULL, "Modem Downlink" },
 };
 
 static const struct snd_kcontrol_new mt6765_mt6357_controls[] = {
@@ -143,6 +150,8 @@ static struct snd_soc_card mt6765_mt6357_card = {
 	.num_links = ARRAY_SIZE(mt6765_mt6357_dai_links),
 	.dapm_widgets = mt6765_mt6357_widgets,
 	.num_dapm_widgets = ARRAY_SIZE(mt6765_mt6357_widgets),
+	.dapm_routes = mt6765_mt6357_routes,
+	.num_dapm_routes = ARRAY_SIZE(mt6765_mt6357_routes),
 	.controls = mt6765_mt6357_controls,
 	.num_controls = ARRAY_SIZE(mt6765_mt6357_controls),
 	.fully_routed = true,
