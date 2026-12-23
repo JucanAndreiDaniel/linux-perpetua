@@ -93,6 +93,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <90>;
 			#cooling-cells = <2>;
 		};
 
@@ -114,6 +116,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <90>;
 			#cooling-cells = <2>;
 		};
 
@@ -135,6 +139,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <90>;
 			#cooling-cells = <2>;
 		};
 
@@ -156,6 +162,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <90>;
 			#cooling-cells = <2>;
 		};
 
@@ -177,6 +185,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <71>;
 			#cooling-cells = <2>;
 		};
 
@@ -198,6 +208,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <71>;
 			#cooling-cells = <2>;
 		};
 
@@ -219,6 +231,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <71>;
 			#cooling-cells = <2>;
 		};
 
@@ -240,6 +254,8 @@
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
 			mediatek,cci = <&cci>;
+			capacity-dmips-mhz = <1024>;
+			dynamic-power-coefficient = <71>;
 			#cooling-cells = <2>;
 		};
 
