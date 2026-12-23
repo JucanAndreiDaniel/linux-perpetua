@@ -7,6 +7,7 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <sound/jack.h>
+#include <sound/pcm.h>
 #include <sound/soc.h>
 
 #include "../common/mtk-soc-card.h"
@@ -27,6 +28,27 @@ SND_SOC_DAILINK_DEFS(adda,
 						   "mt6357-snd-codec-aif1")),
 		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
 
+SND_SOC_DAILINK_DEFS(call,
+		     DAILINK_COMP_ARRAY(COMP_CPU("Hostless Speech DAI")),
+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
+
+SND_SOC_DAILINK_DEFS(modem,
+		     DAILINK_COMP_ARRAY(COMP_CPU("PCM 2")),
+		     DAILINK_COMP_ARRAY(COMP_DUMMY()),
+		     DAILINK_COMP_ARRAY(COMP_EMPTY()));
+
+/* The modem takes and gives the speech at 32 kHz, whatever the network does. */
+static int mt6765_mt6357_call_startup(struct snd_pcm_substream *substream)
+{
+	return snd_pcm_hw_constraint_single(substream->runtime,
+					    SNDRV_PCM_HW_PARAM_RATE, 32000);
+}
+
+static const struct snd_soc_ops mt6765_mt6357_call_ops = {
+	.startup = mt6765_mt6357_call_startup,
+};
+
 static struct snd_soc_dai_link mt6765_mt6357_dai_links[] = {
 	{
 		.name = "Playback",
@@ -43,6 +65,22 @@ static struct snd_soc_dai_link mt6765_mt6357_dai_links[] = {
 		.dynamic = 1,
 		.capture_only = 1,
 		SND_SOC_DAILINK_REG(capture),
+	},
+	{
+		/* Moves no data: it holds the link of modem and codec. */
+		.name = "Call",
+		.stream_name = "Call",
+		.trigger = { SND_SOC_DPCM_TRIGGER_PRE, SND_SOC_DPCM_TRIGGER_PRE },
+		.dynamic = 1,
+		.ignore_suspend = 1,
+		.ops = &mt6765_mt6357_call_ops,
+		SND_SOC_DAILINK_REG(call),
+	},
+	{
+		.name = "Modem",
+		.no_pcm = 1,
+		.ignore_suspend = 1,
+		SND_SOC_DAILINK_REG(modem),
 	},
 	{
 		.name = "Codec",
