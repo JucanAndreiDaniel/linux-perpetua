@@ -137,6 +137,11 @@
 			reg = <0 0x7ec50000 0 0xfb0000>;
 			no-map;
 		};
+
+		/* The bootloader describes the memory of the modem here. */
+		ccci_tag_mem: ccci-tags@9fff0000 {
+			reg = <0 0x9fff0000 0 0x10000>;
+		};
 	};
 
 	sensors {
@@ -476,6 +481,13 @@
 	sd-uhs-sdr104;
 	vmmc-supply = <&mt6357_vmch_reg>;
 	vqmmc-supply = <&mt6357_vmc_reg>;
+	status = "okay";
+};
+
+&modem {
+	memory-region = <&ccci_tag_mem>;
+	mediatek,md_drdi_rf_set_idx = <9>;
+	vmodem-supply = <&mt6357_vmodem_reg>;
 	status = "okay";
 };
 
