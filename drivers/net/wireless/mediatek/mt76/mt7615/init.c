@@ -322,6 +322,13 @@ EXPORT_SYMBOL_GPL(mt7615_init_txpower);
 
 void mt7615_init_work(struct mt7615_dev *dev)
 {
+	/*
+	 * This firmware dozes off when nothing comes for a while after its
+	 * start, and then hears nothing until it is loaded again.
+	 */
+	if (is_mt6765(&dev->mt76))
+		mt7615_mcu_set_pm(dev, 0, 0);
+
 	mt7615_mcu_set_eeprom(dev);
 	mt7615_mac_init(dev);
 	mt7615_phy_init(dev);
