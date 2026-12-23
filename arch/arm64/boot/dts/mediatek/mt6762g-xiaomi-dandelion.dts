@@ -380,7 +380,9 @@
 	charger: charger@6b {
 		compatible = "ti,bq25601";
 		reg = <0x6b>;
-		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_FALLING>;
+		/* STAT, and the PMIC's charger detection for the cable */
+		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_BOTH>,
+				      <&mt6357_pmic 54 IRQ_TYPE_EDGE_BOTH>;
 		/* Nothing tells a charger from a computer yet: the USB 2.0 limit. */
 		input-current-limit-microamp = <500000>;
 		monitored-battery = <&battery>;
@@ -733,6 +735,7 @@
 
 &usb2 {
 	dr_mode = "peripheral";
+	power-supplies = <&charger>;
 	status = "okay";
 };
 
