@@ -14,6 +14,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/pm_domain.h>
 #include <linux/pm_runtime.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
 #include <soc/mediatek/smi.h>
@@ -92,6 +93,7 @@
 #define MTK_SMI_FLAG_SW_FLAG		BIT(1)
 #define MTK_SMI_FLAG_SLEEP_CTL		BIT(2)
 #define MTK_SMI_FLAG_CFG_PORT_SEC_CTL	BIT(3)
+#define MTK_SMI_FLAG_BYPASS_IOMMU	BIT(4)
 #define MTK_SMI_CAPS(flags, _x)		(!!((flags) & (_x)))
 
 struct mtk_smi_reg_pair {
@@ -150,6 +152,7 @@ struct mtk_smi {
 };
 
 struct mtk_smi_larb { /* larb: local arbiter */
+	struct notifier_block		power_nb;
 	struct mtk_smi			smi;
 	void __iomem			*base;
 	struct device			*smi_common_dev; /* common or sub-common dev */
@@ -281,6 +284,45 @@ static int mtk_smi_larb_config_port_gen2_general(struct device *dev)
 		writel(reg, larb->base + SMI_LARB_NONSEC_CON(i));
 	}
 	return 0;
+}
+
+/*
+ * Every power-up sends all ports through the IOMMU. Without one their users
+ * have physical addresses, and all their transfers would be lost.
+ */
+static void mtk_smi_larb_bypass_iommu(struct mtk_smi_larb *larb)
+{
+	u32 reg;
+	int i;
+
+	for (i = 0; i < SMI_LARB_PORT_NR_MAX; i++) {
+		reg = readl_relaxed(larb->base + SMI_LARB_NONSEC_CON(i));
+		writel(reg & ~F_MMU_EN, larb->base + SMI_LARB_NONSEC_CON(i));
+	}
+}
+
+static int mtk_smi_larb_config_port_mt6765(struct device *dev)
+{
+	struct mtk_smi_larb *larb = dev_get_drvdata(dev);
+
+	if (larb->mmu)
+		return mtk_smi_larb_config_port_gen2_general(dev);
+
+	mtk_smi_larb_bypass_iommu(larb);
+
+	return 0;
+}
+
+/* Only an IOMMU links the users to the larb, so watch their power domain */
+static int mtk_smi_larb_power_notify(struct notifier_block *nb,
+				     unsigned long action, void *data)
+{
+	struct mtk_smi_larb *larb = container_of(nb, struct mtk_smi_larb, power_nb);
+
+	if (action == GENPD_NOTIFY_ON && !larb->mmu)
+		mtk_smi_larb_bypass_iommu(larb);
+
+	return NOTIFY_OK;
 }
 
 static const u8 mtk_smi_larb_mt6893_ostd[][SMI_LARB_PORT_NR_MAX] = {
@@ -544,6 +586,11 @@ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8183 = {
 				      /* IPU0 | IPU1 | CCU */
 };
 
+static const struct mtk_smi_larb_gen mtk_smi_larb_mt6765 = {
+	.config_port                = mtk_smi_larb_config_port_mt6765,
+	.flags_general	            = MTK_SMI_FLAG_BYPASS_IOMMU,
+};
+
 static const struct mtk_smi_larb_gen mtk_smi_larb_mt8186 = {
 	.config_port                = mtk_smi_larb_config_port_gen2_general,
 	.flags_general	            = MTK_SMI_FLAG_SLEEP_CTL,
@@ -579,6 +626,7 @@ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8195 = {
 static const struct of_device_id mtk_smi_larb_of_ids[] = {
 	{.compatible = "mediatek,mt2701-smi-larb", .data = &mtk_smi_larb_mt2701},
 	{.compatible = "mediatek,mt2712-smi-larb", .data = &mtk_smi_larb_mt2712},
+	{.compatible = "mediatek,mt6765-smi-larb", .data = &mtk_smi_larb_mt6765},
 	{.compatible = "mediatek,mt6779-smi-larb", .data = &mtk_smi_larb_mt6779},
 	{.compatible = "mediatek,mt6795-smi-larb", .data = &mtk_smi_larb_mt8173},
 	{.compatible = "mediatek,mt6893-smi-larb", .data = &mtk_smi_larb_mt6893},
@@ -701,11 +749,27 @@ static int mtk_smi_larb_probe(struct platform_device *pdev)
 
 	pm_runtime_enable(dev);
 	platform_set_drvdata(pdev, larb);
+	if (MTK_SMI_CAPS(larb->larb_gen->flags_general, MTK_SMI_FLAG_BYPASS_IOMMU)) {
+		larb->power_nb.notifier_call = mtk_smi_larb_power_notify;
+		ret = dev_pm_genpd_add_notifier(dev, &larb->power_nb);
+		if (ret)
+			goto err_pm_disable;
+
+		/* The domain may be on already: resuming sets the ports too */
+		ret = pm_runtime_resume_and_get(dev);
+		if (ret)
+			goto err_notifier;
+		pm_runtime_put(dev);
+	}
+
 	ret = component_add(dev, &mtk_smi_larb_component_ops);
 	if (ret)
-		goto err_pm_disable;
+		goto err_notifier;
 	return 0;
 
+err_notifier:
+	if (larb->power_nb.notifier_call)
+		dev_pm_genpd_remove_notifier(dev);
 err_pm_disable:
 	pm_runtime_disable(dev);
 	device_link_remove(dev, larb->smi_common_dev);
@@ -717,6 +781,8 @@ static void mtk_smi_larb_remove(struct platform_device *pdev)
 {
 	struct mtk_smi_larb *larb = platform_get_drvdata(pdev);
 
+	if (larb->power_nb.notifier_call)
+		dev_pm_genpd_remove_notifier(&pdev->dev);
 	device_link_remove(&pdev->dev, larb->smi_common_dev);
 	pm_runtime_disable(&pdev->dev);
 	component_del(&pdev->dev, &mtk_smi_larb_component_ops);
