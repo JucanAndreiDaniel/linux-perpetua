@@ -408,7 +408,7 @@ int mtk_ccci_ccif_ringbuf_init(struct mtk_ccci *md)
 	buf = mcu->ap_vir;
 	ebuf = exp->ap_vir;
 
-	for (i = 0; i < CCIF_QUEUE_NUM; i++) {
+	for (i = 0; i < md->soc->num_queues; i++) {
 		u32 sz = CCCI_RINGBUF_CTL_LEN + rx_queue_sizes[i] + tx_queue_sizes[i];
 		u32 esz = CCCI_RINGBUF_CTL_LEN + rx_exp_sizes[i] + tx_exp_sizes[i];
 
@@ -477,11 +477,9 @@ void mtk_ccci_ccif_reset_hw(struct mtk_ccci *md)
 	u32 i;
 
 	/* Pulse CCIF0 + CCIF1 reset in INFRACFG_AO */
-	regmap_write(md->infracfg_ao, INFRA_CCIF_RST_SET,
-		     INFRA_CCIF0_RST_BIT | INFRA_CCIF1_RST_BIT);
+	regmap_write(md->infracfg_ao, INFRA_CCIF_RST_SET, md->soc->ccif_rst);
 	udelay(10);
-	regmap_write(md->infracfg_ao, INFRA_CCIF_RST_CLR,
-		     INFRA_CCIF0_RST_BIT | INFRA_CCIF1_RST_BIT);
+	regmap_write(md->infracfg_ao, INFRA_CCIF_RST_CLR, md->soc->ccif_rst);
 
 	/* Clear both AP and MD CCIF0 SRAM */
 	for (i = 0; i < APCCIF_SRAM_SIZE / 4; i++) {
