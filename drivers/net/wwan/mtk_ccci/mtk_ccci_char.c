@@ -56,6 +56,16 @@ static const struct mtk_ccci_port_cfg port_cfgs[MTK_CCCI_NUM_PORTS] = {
 		.drop_if_closed = false,
 		.max_rx_qlen = 32,
 	},
+	{
+		/* Starts and stops the speech of calls */
+		.name = "ccci_aud",
+		.tx_ch = CCCI_PCM_TX,
+		.rx_ch = CCCI_PCM_RX,
+		.qno = 0,
+		.user_header = true,
+		.drop_if_closed = true,
+		.max_rx_qlen = 32,
+	},
 };
 
 static int mtk_ccci_port_open(struct inode *inode, struct file *filp)
@@ -153,7 +163,9 @@ static ssize_t mtk_ccci_port_write(struct file *filp, const char __user *buf,
 		}
 		memcpy(&hdr, kbuf, sizeof(hdr));
 		hdr.channel = port->tx_ch;
-		hdr.data[1] = count;
+		/* A message without data has its own word here. */
+		if (hdr.data[0] != U32_MAX)
+			hdr.data[1] = count;
 		ret = mtk_ccci_ccif_send_pkt(md, port->qno, &hdr,
 					     kbuf + sizeof(hdr),
 					     count - sizeof(hdr));

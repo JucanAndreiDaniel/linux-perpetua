@@ -412,7 +412,7 @@ struct mtk_ccci_port {
 	bool registered;
 };
 
-#define MTK_CCCI_NUM_PORTS		4
+#define MTK_CCCI_NUM_PORTS		5
 
 struct mtk_ccci {
 	struct device *dev;
