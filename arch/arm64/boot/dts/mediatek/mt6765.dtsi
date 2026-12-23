@@ -719,6 +719,11 @@
 					#power-domain-cells = <0>;
 				};
 
+				power-domain@MT6765_POWER_DOMAIN_MD {
+					reg = <MT6765_POWER_DOMAIN_MD>;
+					#power-domain-cells = <0>;
+				};
+
 				mfg_async: power-domain@MT6765_POWER_DOMAIN_MFG_ASYNC {
 					reg = <MT6765_POWER_DOMAIN_MFG_ASYNC>;
 					#address-cells = <1>;
@@ -801,6 +806,41 @@
 			#interrupt-cells = <3>;
 			interrupt-parent = <&gic>;
 			interrupt-controller;
+		};
+
+		modem: modem@10209000 {
+			compatible = "mediatek,mt6765-ccci";
+			reg = <0 0x10209000 0 0x1000>,
+			      <0 0x1020a000 0 0x1000>,
+			      <0 0x20000000 0 0x1000>,
+			      <0 0x200f0000 0 0x1000>,
+			      <0 0x20140000 0 0x1000>,
+			      <0 0x20150000 0 0x1000>,
+			      <0 0x10014000 0 0x1000>,
+			      <0 0x1021b000 0 0x1000>;
+			reg-names = "ap_ccif0", "md_ccif0", "md_boot", "md_rgu",
+				    "md_pll", "md_clksw", "cldma_ao", "cldma_pd";
+			interrupts = <GIC_SPI 261 IRQ_TYPE_EDGE_FALLING>,
+				     <GIC_SPI 148 IRQ_TYPE_LEVEL_LOW>,
+				     <GIC_SPI 149 IRQ_TYPE_LEVEL_LOW>,
+				     <GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH>;
+			interrupt-names = "md_wdt", "ccif0_irq0", "ccif0_irq1",
+					  "cldma";
+			clocks = <&infracfg CLK_IFR_CLDMA_BCLK>,
+				 <&infracfg CLK_IFR_CCIF_AP>,
+				 <&infracfg CLK_IFR_CCIF_MD>,
+				 <&infracfg CLK_IFR_CCIF1_AP>,
+				 <&infracfg CLK_IFR_CCIF1_MD>,
+				 <&infracfg CLK_IFR_CCIF2_AP>,
+				 <&infracfg CLK_IFR_CCIF2_MD>;
+			clock-names = "cldma", "ccif_ap", "ccif_md", "ccif1_ap",
+				      "ccif1_md", "ccif2_ap", "ccif2_md";
+			power-domains = <&spm MT6765_POWER_DOMAIN_MD>;
+			mediatek,apmixedsys = <&apmixed>;
+			mediatek,infracfg = <&infracfg>;
+			mediatek,spm = <&scpsys>;
+			mediatek,topckgen = <&topckgen>;
+			status = "disabled";
 		};
 
 		mcdi@10480000 {
