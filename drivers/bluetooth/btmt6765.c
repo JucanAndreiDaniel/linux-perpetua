@@ -5,13 +5,14 @@
  * The subsystem has a processor of its own, which runs from memory shared
  * with it and serves all radios. The driver powers it up and loads its
  * firmware. BTIF, a serial port, then carries packets of the STP link layer:
- * the commands to the processor (WMT) and Bluetooth.
+ * the commands to the processor (WMT), Bluetooth and GNSS.
  */
 
 #include <linux/bitfield.h>
 #include <linux/cleanup.h>
 #include <linux/delay.h>
 #include <linux/firmware.h>
+#include <linux/gnss.h>
 #include <linux/io.h>
 #include <linux/iopoll.h>
 #include <linux/mfd/syscon.h>
@@ -71,6 +72,7 @@
 #define STP_TYPE		GENMASK(7, 4)
 #define STP_LEN_HI		GENMASK(3, 0)
 #define STP_TYPE_BT		0
+#define STP_TYPE_GNSS		2
 #define STP_TYPE_WMT		4
 #define STP_HEADER_SIZE		4
 #define STP_CRC_SIZE		2
@@ -105,6 +107,12 @@ struct btmt6765 {
 	struct mutex power_lock;
 	unsigned int users;
 	struct generic_pm_domain wifi_pd;
+
+	struct gnss_device *gnss;
+	struct regulator *lna;
+	/* Protects gnss_open, for the receive path */
+	spinlock_t gnss_lock;
+	bool gnss_open;
 
 	/* Sending, one packet at a time */
 	struct mutex tx_lock;
@@ -201,6 +209,11 @@ static void btmt6765_stp_packet(struct btmt6765 *bdev, const u8 *p,
 				   PTR_ERR(bdev->rx_skb));
 			bdev->rx_skb = NULL;
 		}
+		break;
+	case STP_TYPE_GNSS:
+		scoped_guard(spinlock_bh, &bdev->gnss_lock)
+			if (bdev->gnss_open)
+				gnss_insert_raw(bdev->gnss, data, len);
 		break;
 	case STP_TYPE_WMT:
 		bdev->evt_len = min_t(unsigned int, len, sizeof(bdev->evt));
@@ -525,6 +538,74 @@ static int btmt6765_wifi_off(struct generic_pm_domain *pd)
 	return 0;
 }
 
+/*
+ * The GNSS core is a processor of its own. Its firmware and commands come from
+ * user space; the driver only carries them.
+ */
+static void btmt6765_gnss_set_open(struct btmt6765 *bdev, bool open)
+{
+	guard(spinlock_bh)(&bdev->gnss_lock);
+	bdev->gnss_open = open;
+}
+
+static int btmt6765_gnss_open(struct gnss_device *gdev)
+{
+	struct btmt6765 *bdev = gnss_get_drvdata(gdev);
+	int ret;
+
+	ret = btmt6765_get(bdev);
+	if (ret)
+		return ret;
+
+	ret = regulator_enable(bdev->lna);
+	if (ret)
+		goto err_put;
+
+	btmt6765_gnss_set_open(bdev, true);
+
+	ret = WMT(bdev, "GNSS on", 0x01, 0x06, 0x02, 0x00, 0x02, 0x01);
+	if (ret)
+		goto err_lna;
+
+	return 0;
+
+err_lna:
+	btmt6765_gnss_set_open(bdev, false);
+	regulator_disable(bdev->lna);
+err_put:
+	btmt6765_put(bdev);
+	return ret;
+}
+
+static void btmt6765_gnss_close(struct gnss_device *gdev)
+{
+	struct btmt6765 *bdev = gnss_get_drvdata(gdev);
+
+	WMT(bdev, "GNSS off", 0x01, 0x06, 0x02, 0x00, 0x02, 0x00);
+	btmt6765_gnss_set_open(bdev, false);
+	regulator_disable(bdev->lna);
+	btmt6765_put(bdev);
+}
+
+static int btmt6765_gnss_write(struct gnss_device *gdev,
+			       const unsigned char *buf, size_t count)
+{
+	struct btmt6765 *bdev = gnss_get_drvdata(gdev);
+	int ret;
+
+	guard(mutex)(&bdev->tx_lock);
+
+	ret = btmt6765_stp_send(bdev, STP_TYPE_GNSS, buf, count);
+
+	return ret ?: count;
+}
+
+static const struct gnss_operations btmt6765_gnss_ops = {
+	.open = btmt6765_gnss_open,
+	.close = btmt6765_gnss_close,
+	.write_raw = btmt6765_gnss_write,
+};
+
 static int btmt6765_open(struct hci_dev *hdev)
 {
 	return btmt6765_get(hci_get_drvdata(hdev));
@@ -649,6 +730,11 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	if (ret)
 		return dev_err_probe(dev, ret, "failed to get the supplies\n");
 
+	bdev->lna = devm_regulator_get(dev, "lna");
+	if (IS_ERR(bdev->lna))
+		return dev_err_probe(dev, PTR_ERR(bdev->lna),
+				     "failed to get the GNSS amplifier supply\n");
+
 	bdev->pinctrl = devm_pinctrl_get(dev);
 	if (IS_ERR(bdev->pinctrl))
 		return PTR_ERR(bdev->pinctrl);
@@ -669,6 +755,7 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	INIT_WORK(&bdev->tx_work, btmt6765_tx_work);
 	skb_queue_head_init(&bdev->txq);
 	init_completion(&bdev->evt_done);
+	spin_lock_init(&bdev->gnss_lock);
 
 	ret = devm_pm_runtime_enable(dev);
 	if (ret)
@@ -715,8 +802,25 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	if (ret)
 		goto err_genpd;
 
+	bdev->gnss = gnss_allocate_device(dev);
+	if (!bdev->gnss) {
+		ret = -ENOMEM;
+		goto err_provider;
+	}
+
+	bdev->gnss->type = GNSS_TYPE_MTK;
+	bdev->gnss->ops = &btmt6765_gnss_ops;
+	gnss_set_drvdata(bdev->gnss, bdev);
+	ret = gnss_register_device(bdev->gnss);
+	if (ret)
+		goto err_gnss;
+
 	return 0;
 
+err_gnss:
+	gnss_put_device(bdev->gnss);
+err_provider:
+	of_genpd_del_provider(dev->of_node);
 err_genpd:
 	pm_genpd_remove(&bdev->wifi_pd);
 err_hdev:
@@ -729,6 +833,8 @@ static void btmt6765_remove(struct serdev_device *serdev)
 {
 	struct btmt6765 *bdev = serdev_device_get_drvdata(serdev);
 
+	gnss_deregister_device(bdev->gnss);
+	gnss_put_device(bdev->gnss);
 	of_genpd_del_provider(serdev->dev.of_node);
 	pm_genpd_remove(&bdev->wifi_pd);
 	hci_unregister_dev(bdev->hdev);
