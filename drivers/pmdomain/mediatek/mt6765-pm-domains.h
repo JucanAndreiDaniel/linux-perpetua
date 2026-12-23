@@ -131,6 +131,25 @@ static const struct scpsys_domain_data scpsys_domain_data_mt6765[] = {
 		.sram_pdn_bits = BIT(8),
 		.sram_pdn_ack_bits = BIT(12),
 	},
+	[MT6765_POWER_DOMAIN_MD] = {
+		.name = "md",
+		.sta_mask = BIT(0),
+		.ctl_offs = 0x320,
+		.pwr_sta_offs = 0x180,
+		.pwr_sta2nd_offs = 0x184,
+		.sram_pdn_bits = BIT(8),
+		.sram_iso_offs = 0x394,
+		.sram_iso_mask = BIT(0),
+		.ext_buck_iso_offs = 0x398,
+		.ext_buck_iso_mask = BIT(0),
+		.bp_cfg = {
+			MT6765_PROT(BIT(7)),
+			MT6765_PROT(BIT(3) | BIT(4)),
+			MT6765_PROT_1(BIT(6)),
+		},
+		.caps = MTK_SCPD_EXT_BUCK_ISO | MTK_SCPD_KEEP_DEFAULT_OFF |
+			MTK_SCPD_ACTIVE_WAKEUP,
+	},
 };
 
 static const struct scpsys_soc_data mt6765_scpsys_data = {
