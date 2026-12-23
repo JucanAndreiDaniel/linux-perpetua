@@ -139,12 +139,6 @@
 #define CAMSV_TG_PATH_CFG			0x0510
 #define  CAMSV_TG_PATH_CFG_YUV_U2S_DIS		BIT(12)
 
-/* SMI larb, the memory ports of the CAMSVs */
-#define SMI_LARB_NONSEC_CON(port)		(0x380 + 4 * (port))
-#define  SMI_LARB_MMU_EN			BIT(0)
-#define SMI_LARB_PORT_CAMSV_1_2			12
-#define SMI_LARB_PORT_CAMSV_3_4			13
-
 #define ISP30_BLOCK_SIZE			0x1000
 #define ISP30_NUM_PIPES				3
 #define ISP30_CAM_MUX_FIRST			2
@@ -223,7 +217,6 @@ static const char * const isp30_clocks[] = {
 struct isp30 {
 	struct device *dev;
 	void __iomem *seninf;
-	void __iomem *larb;
 	struct clk_bulk_data clks[ARRAY_SIZE(isp30_clocks)];
 	struct clk *clk_seninf;
 	struct clk *clk_mm;
@@ -1037,7 +1030,7 @@ static int isp30_subdev_register(struct isp30 *isp, struct v4l2_subdev *sd,
 	int ret;
 
 	v4l2_subdev_init(sd, &isp30_subdev_ops);
-	snprintf(sd->name, sizeof(sd->name), name, number);
+	snprintf(sd->name, sizeof(sd->name), "%s%u", name, number);
 	sd->internal_ops = &isp30_internal_ops;
 	sd->dev = isp->dev;
 	sd->owner = THIS_MODULE;
@@ -1081,13 +1074,13 @@ static int isp30_pipe_register(struct isp30_pipe *pipe)
 	int ret;
 
 	ret = isp30_subdev_register(isp, &pipe->seninf_sd, pipe->seninf_pads,
-				    MEDIA_ENT_F_VID_IF_BRIDGE, "mtk-seninf%u",
+				    MEDIA_ENT_F_VID_IF_BRIDGE, "mtk-seninf",
 				    isp30_port_to_input[pipe->index] + 1);
 	if (ret)
 		return ret;
 
 	ret = isp30_subdev_register(isp, &pipe->camsv_sd, pipe->camsv_pads,
-				    MEDIA_ENT_F_PROC_VIDEO_PIXEL_FORMATTER, "mtk-camsv%u",
+				    MEDIA_ENT_F_PROC_VIDEO_PIXEL_FORMATTER, "mtk-camsv",
 				    pipe->index + 1);
 	if (ret)
 		goto err_seninf;
@@ -1234,19 +1227,8 @@ static int isp30_runtime_suspend(struct device *dev)
 static int isp30_runtime_resume(struct device *dev)
 {
 	struct isp30 *isp = dev_get_drvdata(dev);
-	int ret;
 
-	ret = clk_bulk_prepare_enable(ARRAY_SIZE(isp->clks), isp->clks);
-	if (ret)
-		return ret;
-
-	/* Power-up sends the engines through the IOMMU, which nothing sets up */
-	isp30_update(isp->larb + SMI_LARB_NONSEC_CON(SMI_LARB_PORT_CAMSV_1_2),
-		     SMI_LARB_MMU_EN, 0);
-	isp30_update(isp->larb + SMI_LARB_NONSEC_CON(SMI_LARB_PORT_CAMSV_3_4),
-		     SMI_LARB_MMU_EN, 0);
-
-	return 0;
+	return clk_bulk_prepare_enable(ARRAY_SIZE(isp->clks), isp->clks);
 }
 
 static int isp30_suspend(struct device *dev)
@@ -1320,9 +1302,6 @@ static int isp30_probe(struct platform_device *pdev)
 	camsv = devm_platform_ioremap_resource_byname(pdev, "camsv");
 	if (IS_ERR(camsv))
 		return PTR_ERR(camsv);
-	isp->larb = devm_platform_ioremap_resource_byname(pdev, "larb");
-	if (IS_ERR(isp->larb))
-		return PTR_ERR(isp->larb);
 
 	for (i = 0; i < ARRAY_SIZE(isp->clks); i++)
 		isp->clks[i].id = isp30_clocks[i];
