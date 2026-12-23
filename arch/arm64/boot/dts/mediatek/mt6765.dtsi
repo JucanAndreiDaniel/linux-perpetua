@@ -1298,6 +1298,16 @@
 			clock-names = "apb", "smi", "gals0", "gals1";
 		};
 
+		larb0: larb@14003000 {
+			compatible = "mediatek,mt6765-smi-larb";
+			reg = <0 0x14003000 0 0x1000>;
+			mediatek,larb-id = <0>;
+			mediatek,smi = <&smi_common>;
+			clocks = <&mmsys CLK_MM_SMI_LARB0>, <&mmsys CLK_MM_SMI_LARB0>;
+			clock-names = "apb", "smi";
+			power-domains = <&spm MT6765_POWER_DOMAIN_MM>;
+		};
+
 		ovl0: ovl@1400b000 {
 			compatible = "mediatek,mt6765-disp-ovl",
 				     "mediatek,mt8192-disp-ovl";
@@ -1387,6 +1397,16 @@
 			compatible = "mediatek,mt6765-camsys", "syscon";
 			reg = <0 0x1a000000 0 0x1000>;
 			#clock-cells = <1>;
+		};
+
+		larb3: larb@1a002000 {
+			compatible = "mediatek,mt6765-smi-larb";
+			reg = <0 0x1a002000 0 0x1000>;
+			mediatek,larb-id = <3>;
+			mediatek,smi = <&smi_common>;
+			clocks = <&camsys CLK_CAM_LARB3>, <&camsys CLK_CAM_LARB3>;
+			clock-names = "apb", "smi";
+			power-domains = <&spm MT6765_POWER_DOMAIN_CAM>;
 		};
 
 		camera: camera-capture@1a040000 {
