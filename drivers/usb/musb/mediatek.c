@@ -13,6 +13,7 @@
 #include <linux/of.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
+#include <linux/power_supply.h>
 #include <linux/usb/role.h>
 #include <linux/usb/usb_phy_generic.h>
 #include "musb_core.h"
@@ -50,6 +51,8 @@ struct mtk_glue {
 	struct clk_bulk_data clks[MTK_MUSB_CLKS_NUM];
 	enum usb_role role;
 	struct usb_role_switch *role_sw;
+	struct device_node *vbus_supply;
+	struct notifier_block vbus_nb;
 };
 
 static int mtk_musb_clks_get(struct mtk_glue *glue)
@@ -252,6 +255,72 @@ static int mtk_musb_set_mode(struct musb *musb, u8 mode)
 	return 0;
 }
 
+/*
+ * The controller cannot sense VBUS. The charger tells when the cable is pulled;
+ * the next one starts with a bus reset, which the controller does see.
+ */
+static int mtk_musb_vbus_notify(struct notifier_block *nb, unsigned long event,
+				void *data)
+{
+	struct mtk_glue *glue = container_of(nb, struct mtk_glue, vbus_nb);
+	struct power_supply *psy = data;
+	struct musb *musb = glue->musb;
+	union power_supply_propval online;
+	unsigned long flags;
+
+	if (event != PSY_EVENT_PROP_CHANGED ||
+	    dev_of_node(&psy->dev) != glue->vbus_supply ||
+	    psy->desc->type == POWER_SUPPLY_TYPE_BATTERY)
+		return NOTIFY_DONE;
+
+	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online) ||
+	    online.intval)
+		return NOTIFY_DONE;
+
+	if (pm_runtime_resume_and_get(musb->controller) < 0)
+		return NOTIFY_DONE;
+
+	spin_lock_irqsave(&musb->lock, flags);
+	if (musb->g.state != USB_STATE_NOTATTACHED && !is_host_active(musb)) {
+		musb->int_usb = MUSB_INTR_DISCONNECT;
+		musb->int_rx = 0;
+		musb->int_tx = 0;
+		musb_interrupt(musb);
+	}
+	spin_unlock_irqrestore(&musb->lock, flags);
+
+	pm_runtime_put(musb->controller);
+
+	return NOTIFY_OK;
+}
+
+static void mtk_musb_vbus_exit(struct mtk_glue *glue)
+{
+	if (!glue->vbus_supply)
+		return;
+
+	power_supply_unreg_notifier(&glue->vbus_nb);
+	of_node_put(glue->vbus_supply);
+}
+
+static int mtk_musb_vbus_init(struct mtk_glue *glue)
+{
+	int ret;
+
+	glue->vbus_supply = of_parse_phandle(glue->dev->of_node, "power-supplies", 0);
+	if (!glue->vbus_supply)
+		return 0;
+
+	glue->vbus_nb.notifier_call = mtk_musb_vbus_notify;
+	ret = power_supply_reg_notifier(&glue->vbus_nb);
+	if (ret) {
+		of_node_put(glue->vbus_supply);
+		glue->vbus_supply = NULL;
+	}
+
+	return ret;
+}
+
 static int mtk_musb_init(struct musb *musb)
 {
 	struct device *dev = musb->controller;
@@ -290,8 +359,15 @@ static int mtk_musb_init(struct musb *musb)
 #endif
 	musb_writel(musb->mregs, USB_L1INTM, TX_INT_STATUS | RX_INT_STATUS |
 		    USBCOM_INT_STATUS | DMA_INT_STATUS);
+
+	ret = mtk_musb_vbus_init(glue);
+	if (ret)
+		goto err_vbus_init;
+
 	return 0;
 
+err_vbus_init:
+	phy_power_off(glue->phy);
 err_phy_power_on:
 	phy_exit(glue->phy);
 err_phy_init:
@@ -336,6 +412,7 @@ static int mtk_musb_exit(struct musb *musb)
 	struct device *dev = musb->controller;
 	struct mtk_glue *glue = dev_get_drvdata(dev->parent);
 
+	mtk_musb_vbus_exit(glue);
 	mtk_otg_switch_exit(glue);
 	phy_power_off(glue->phy);
 	phy_exit(glue->phy);
