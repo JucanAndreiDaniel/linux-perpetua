@@ -256,8 +256,9 @@ static int mtk_musb_set_mode(struct musb *musb, u8 mode)
 }
 
 /*
- * The controller cannot sense VBUS. The charger tells when the cable is pulled;
- * the next one starts with a bus reset, which the controller does see.
+ * The controller cannot sense VBUS; the charger tells. Leave the bus without
+ * it: a host that is still there after a short drop would otherwise go on
+ * talking to a gadget that has forgotten it.
  */
 static int mtk_musb_vbus_notify(struct notifier_block *nb, unsigned long event,
 				void *data)
@@ -267,26 +268,38 @@ static int mtk_musb_vbus_notify(struct notifier_block *nb, unsigned long event,
 	struct musb *musb = glue->musb;
 	union power_supply_propval online;
 	unsigned long flags;
+	u8 power;
 
 	if (event != PSY_EVENT_PROP_CHANGED ||
 	    dev_of_node(&psy->dev) != glue->vbus_supply ||
 	    psy->desc->type == POWER_SUPPLY_TYPE_BATTERY)
 		return NOTIFY_DONE;
 
-	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online) ||
-	    online.intval)
+	if (power_supply_get_property(psy, POWER_SUPPLY_PROP_ONLINE, &online))
 		return NOTIFY_DONE;
 
 	if (pm_runtime_resume_and_get(musb->controller) < 0)
 		return NOTIFY_DONE;
 
 	spin_lock_irqsave(&musb->lock, flags);
-	if (musb->g.state != USB_STATE_NOTATTACHED && !is_host_active(musb)) {
-		musb->int_usb = MUSB_INTR_DISCONNECT;
-		musb->int_rx = 0;
-		musb->int_tx = 0;
-		musb_interrupt(musb);
+	if (is_host_active(musb))
+		goto unlock;
+
+	power = musb_readb(musb->mregs, MUSB_POWER);
+	if (online.intval && musb->softconnect) {
+		power |= MUSB_POWER_SOFTCONN;
+	} else if (!online.intval) {
+		if (musb->g.state != USB_STATE_NOTATTACHED) {
+			musb->int_usb = MUSB_INTR_DISCONNECT;
+			musb->int_rx = 0;
+			musb->int_tx = 0;
+			musb_interrupt(musb);
+		}
+		power &= ~MUSB_POWER_SOFTCONN;
 	}
+	musb_writeb(musb->mregs, MUSB_POWER, power);
+
+unlock:
 	spin_unlock_irqrestore(&musb->lock, flags);
 
 	pm_runtime_put(musb->controller);
