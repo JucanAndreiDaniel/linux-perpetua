@@ -6,9 +6,11 @@
 #include <linux/i2c.h>
 #include <linux/init.h>
 #include <linux/interrupt.h>
+#include <linux/irq.h>
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/power_supply.h>
+#include <linux/property.h>
 #include <linux/regmap.h>
 #include <linux/types.h>
 #include <linux/usb/phy.h>
@@ -1162,6 +1164,20 @@ irq_out:
 	return IRQ_HANDLED;
 }
 
+static int bq256xx_request_irq(struct bq256xx_device *bq, int irq)
+{
+	unsigned long trigger = irq_get_trigger_type(irq);
+
+	/* The INT pin pulses low; the firmware knows of any other wiring */
+	if (!trigger)
+		trigger = IRQF_TRIGGER_FALLING;
+
+	return devm_request_threaded_irq(bq->dev, irq, NULL,
+					 bq256xx_irq_handler_thread,
+					 trigger | IRQF_ONESHOT,
+					 dev_name(bq->dev), bq);
+}
+
 static enum power_supply_property bq256xx_power_supply_props[] = {
 	POWER_SUPPLY_PROP_MANUFACTURER,
 	POWER_SUPPLY_PROP_MODEL_NAME,
@@ -1646,7 +1662,7 @@ static int bq256xx_probe(struct i2c_client *client)
 	struct bq256xx_device *bq;
 	struct power_supply_config psy_cfg = { };
 
-	int ret;
+	int irq, ret;
 
 	bq = devm_kzalloc(dev, sizeof(*bq), GFP_KERNEL);
 	if (!bq)
@@ -1701,12 +1717,18 @@ static int bq256xx_probe(struct i2c_client *client)
 		usb_register_notifier(bq->usb3_phy, &bq->usb_nb);
 
 	if (client->irq) {
-		ret = devm_request_threaded_irq(dev, client->irq, NULL,
-						bq256xx_irq_handler_thread,
-						IRQF_TRIGGER_FALLING |
-						IRQF_ONESHOT,
-						dev_name(&client->dev), bq);
-		if (ret < 0)
+		ret = bq256xx_request_irq(bq, client->irq);
+		if (ret)
+			return ret;
+	}
+
+	/* Boards without the INT pin may have a second line, for VBUS */
+	irq = fwnode_irq_get(dev_fwnode(dev), 1);
+	if (irq == -EPROBE_DEFER)
+		return irq;
+	if (irq > 0) {
+		ret = bq256xx_request_irq(bq, irq);
+		if (ret)
 			return ret;
 	}
 
