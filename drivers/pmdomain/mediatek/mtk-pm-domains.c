@@ -164,6 +164,10 @@ static int scpsys_sram_enable(struct scpsys_domain *pd)
 	if (ret < 0)
 		return ret;
 
+	if (pd->data->sram_iso_offs)
+		regmap_set_bits(scpsys->base, pd->data->sram_iso_offs,
+				pd->data->sram_iso_mask);
+
 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_SRAM_ISO)) {
 		regmap_set_bits(scpsys->base, pd->data->ctl_offs, PWR_SRAM_ISOINT_B_BIT);
 		udelay(1);
@@ -184,6 +188,10 @@ static int scpsys_sram_disable(struct scpsys_domain *pd)
 		udelay(1);
 		regmap_clear_bits(scpsys->base, pd->data->ctl_offs, PWR_SRAM_ISOINT_B_BIT);
 	}
+
+	if (pd->data->sram_iso_offs)
+		regmap_clear_bits(scpsys->base, pd->data->sram_iso_offs,
+				  pd->data->sram_iso_mask);
 
 	if (MTK_SCPD_CAPS(pd, MTK_SCPD_SRAM_PDN_INVERTED)) {
 		regmap_clear_bits(scpsys->base, pd->data->ctl_offs, pd->data->sram_pdn_bits);
