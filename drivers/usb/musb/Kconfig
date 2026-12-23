@@ -109,6 +109,7 @@ config USB_MUSB_MEDIATEK
 	tristate "MediaTek platforms"
 	depends on ARCH_MEDIATEK || COMPILE_TEST
 	depends on NOP_USB_XCEIV
+	depends on POWER_SUPPLY || !POWER_SUPPLY
 	select GENERIC_PHY
 	select USB_ROLE_SWITCH
 
