@@ -292,81 +292,97 @@
 		opp-900000000 {
 			opp-hz = /bits/ 64 <900000000>;
 			opp-microvolt = <600000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-979000000 {
 			opp-hz = /bits/ 64 <979000000>;
 			opp-microvolt = <625000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1085000000 {
 			opp-hz = /bits/ 64 <1085000000>;
 			opp-microvolt = <656250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1218000000 {
 			opp-hz = /bits/ 64 <1218000000>;
 			opp-microvolt = <693750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1351000000 {
 			opp-hz = /bits/ 64 <1351000000>;
 			opp-microvolt = <737500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1484000000 {
 			opp-hz = /bits/ 64 <1484000000>;
 			opp-microvolt = <800000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1617000000 {
 			opp-hz = /bits/ 64 <1617000000>;
 			opp-microvolt = <812500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1750000000 {
 			opp-hz = /bits/ 64 <1750000000>;
 			opp-microvolt = <850000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1779000000 {
 			opp-hz = /bits/ 64 <1779000000>;
 			opp-microvolt = <887500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1809000000 {
 			opp-hz = /bits/ 64 <1809000000>;
 			opp-microvolt = <918750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1838000000 {
 			opp-hz = /bits/ 64 <1838000000>;
 			opp-microvolt = <950000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1868000000 {
 			opp-hz = /bits/ 64 <1868000000>;
 			opp-microvolt = <981250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1897000000 {
 			opp-hz = /bits/ 64 <1897000000>;
 			opp-microvolt = <1012500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1927000000 {
 			opp-hz = /bits/ 64 <1927000000>;
 			opp-microvolt = <1043750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1961000000 {
 			opp-hz = /bits/ 64 <1961000000>;
 			opp-microvolt = <1081250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-2001000000 {
 			opp-hz = /bits/ 64 <2001000000>;
 			opp-microvolt = <1118750>;
+			clock-latency-ns = <2000000>;
 		};
 	};
 
@@ -377,81 +393,97 @@
 		opp-400000000 {
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <600000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-501000000 {
 			opp-hz = /bits/ 64 <501000000>;
 			opp-microvolt = <643750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-542000000 {
 			opp-hz = /bits/ 64 <542000000>;
 			opp-microvolt = <656250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-643000000 {
 			opp-hz = /bits/ 64 <643000000>;
 			opp-microvolt = <693750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-745000000 {
 			opp-hz = /bits/ 64 <745000000>;
 			opp-microvolt = <737500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-846000000 {
 			opp-hz = /bits/ 64 <846000000>;
 			opp-microvolt = <800000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-948000000 {
 			opp-hz = /bits/ 64 <948000000>;
 			opp-microvolt = <812500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1050000000 {
 			opp-hz = /bits/ 64 <1050000000>;
 			opp-microvolt = <850000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1102000000 {
 			opp-hz = /bits/ 64 <1102000000>;
 			opp-microvolt = <887500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1155000000 {
 			opp-hz = /bits/ 64 <1155000000>;
 			opp-microvolt = <918750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1208000000 {
 			opp-hz = /bits/ 64 <1208000000>;
 			opp-microvolt = <950000>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1261000000 {
 			opp-hz = /bits/ 64 <1261000000>;
 			opp-microvolt = <981250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1314000000 {
 			opp-hz = /bits/ 64 <1314000000>;
 			opp-microvolt = <1012500>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1367000000 {
 			opp-hz = /bits/ 64 <1367000000>;
 			opp-microvolt = <1043750>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1429000000 {
 			opp-hz = /bits/ 64 <1429000000>;
 			opp-microvolt = <1081250>;
+			clock-latency-ns = <2000000>;
 		};
 
 		opp-1500000000 {
 			opp-hz = /bits/ 64 <1500000000>;
 			opp-microvolt = <1118750>;
+			clock-latency-ns = <2000000>;
 		};
 	};
 
