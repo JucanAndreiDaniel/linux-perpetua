@@ -1577,6 +1577,7 @@ static const struct mtk_ccci_soc mt6877_ccci_soc = {
 };
 
 static const struct of_device_id mtk_ccci_of_match[] = {
+	{ .compatible = "mediatek,mt6765-ccci", .data = &mt6765_ccci_soc },
 	{ .compatible = "mediatek,mt6877-ccci", .data = &mt6877_ccci_soc },
 	{ /* sentinel */ }
 };
