@@ -350,6 +350,37 @@ struct ccci_smem_region {
 struct mtk_ccci;
 struct mtk_ccci_dpmaif;
 
+struct ccci_smem_template {
+	u32 id;
+	u32 size;
+	u32 flags;
+};
+
+/* What differs between the SoCs and their modem generations */
+struct mtk_ccci_soc {
+	const struct ccci_smem_template *nc_smem;
+	unsigned int num_nc_smem;
+	const struct ccci_smem_template *c_smem;
+	unsigned int num_c_smem;
+	/* Offset of the cacheable memory in bank 4 if the bootloader has none */
+	u32 cache_offset;
+	unsigned int num_queues;
+	/* Reset bits of the mailboxes in INFRACFG */
+	u32 ccif_rst;
+	/* Radio access technologies, in the bit layout of the modem */
+	u32 rat_bitmap;
+	/* The secure monitor starts the modem and reports about it */
+	bool secure_boot;
+	/* The modem checks guard words around the power table */
+	bool dbm_guard;
+
+	int (*init)(struct mtk_ccci *md);
+	int (*power_on)(struct mtk_ccci *md);
+	void (*power_off)(struct mtk_ccci *md);
+	/* Let the powered modem run */
+	int (*release)(struct mtk_ccci *md);
+};
+
 struct mtk_ccci_queue {
 	struct mtk_ccci *md;
 	u8 index;
@@ -381,6 +412,8 @@ struct mtk_ccci_port {
 
 struct mtk_ccci {
 	struct device *dev;
+	const struct mtk_ccci_soc *soc;
+	void *soc_priv;
 	void __iomem *ap_ccif_base;
 	void __iomem *md_ccif_base;
 	struct regmap *topckgen;

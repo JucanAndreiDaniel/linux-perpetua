@@ -72,12 +72,6 @@ struct ccci_csmem_item {
 };
 
 /* MD6297 non-cacheable bank4 sub-regions (CCCI_USE_DFD_OFFSET_0 layout) */
-struct ccci_smem_template {
-	u32 id;
-	u32 size;
-	u32 flags;
-};
-
 static const struct ccci_smem_template md6297_nc_template[] = {
 	{ SMEM_USER_RAW_DFD,		0,			0 },
 	{ SMEM_USER_RAW_UDC_DATA,	0,			0 },
@@ -260,7 +254,7 @@ static int mtk_ccci_parse_smem(struct mtk_ccci *md)
 	struct ccci_nc_smem_node *nc_nodes = NULL;
 	struct ccci_csmem_item csmem_info;
 	struct ccci_csmem_item *csmem_items = NULL;
-	u32 nc_ext_num = 0, cache_off = 0x8000000;
+	u32 nc_ext_num = 0, cache_off = md->soc->cache_offset;
 	u32 ccb_off = 0, ccb_size = 0;
 	int ret, i, j;
 
@@ -315,13 +309,13 @@ static int mtk_ccci_parse_smem(struct mtk_ccci *md)
 		}
 	}
 
-	md->num_nc_regions = ARRAY_SIZE(md6297_nc_template);
+	md->num_nc_regions = md->soc->num_nc_smem;
 	for (i = 0; i < md->num_nc_regions; i++) {
 		struct ccci_smem_region *r = &md->nc_regions[i];
 
-		r->id = md6297_nc_template[i].id;
-		r->size = md6297_nc_template[i].size;
-		r->flags = md6297_nc_template[i].flags;
+		r->id = md->soc->nc_smem[i].id;
+		r->size = md->soc->nc_smem[i].size;
+		r->flags = md->soc->nc_smem[i].flags;
 		r->offset = 0;
 
 		for (j = 0; j < (int)nc_ext_num; j++) {
@@ -345,7 +339,7 @@ static int mtk_ccci_parse_smem(struct mtk_ccci *md)
 	/* 3. Cacheable SMEM */
 	if (find_lk_tag(md, "md1_smem_cahce_offset", &cache_off, sizeof(cache_off)) !=
 	    sizeof(cache_off))
-		cache_off = 0x8000000;
+		cache_off = md->soc->cache_offset;
 	md->c_cache_offset = cache_off;
 
 	memset(&csmem_info, 0, sizeof(csmem_info));
@@ -380,12 +374,12 @@ static int mtk_ccci_parse_smem(struct mtk_ccci *md)
 			}
 		}
 
-		md->num_c_regions = ARRAY_SIZE(md6297_c_template);
+		md->num_c_regions = md->soc->num_c_smem;
 		for (i = 0; i < md->num_c_regions; i++) {
 			struct ccci_smem_region *r = &md->c_regions[i];
 
-			r->id = md6297_c_template[i].id;
-			r->flags = md6297_c_template[i].flags;
+			r->id = md->soc->c_smem[i].id;
+			r->flags = md->soc->c_smem[i].flags;
 			r->offset = 0;
 			r->size = 0;
 
@@ -425,8 +419,7 @@ static int mtk_ccci_parse_smem(struct mtk_ccci *md)
 		kfree(csmem_items);
 	}
 
-	/* Default NR + LTE + WCDMA + GSM RAT bitmap (MD bit layout) */
-	md->rat_bitmap = BIT(6) | BIT(5) | BIT(4) | BIT(3) | BIT(0);
+	md->rat_bitmap = md->soc->rat_bitmap;
 
 	dev_info(md->dev,
 		 "SMEM: bank0=%pa(0x%x) nc=%pa->0x%x(0x%x) c=%pa->0x%x(0x%x)\n",
@@ -483,6 +476,9 @@ static void smc_flight_mode(struct mtk_ccci *md, bool flight)
 static void smc_boot_status(struct mtk_ccci *md, const char *tag)
 {
 	struct arm_smccc_res res;
+
+	if (!md->soc->secure_boot)
+		return;
 
 	arm_smccc_smc(MTK_SIP_KERNEL_CCCI_CONTROL, CCCI_SMC_MD_POWER_CONFIG,
 		      MD_BOOT_STATUS, 0, 0, 0, 0, 0, &res);
@@ -673,6 +669,19 @@ static void fill_shm_rt(struct mtk_ccci *md, enum ccci_smem_user_id id,
 	shm->size = r ? r->size : 0;
 }
 
+/* Eight bytes of a pattern on either side of the table */
+static void fill_dbm_guard(struct mtk_ccci *md)
+{
+	struct ccci_smem_region *dbm = mtk_ccci_get_smem(md, SMEM_USER_RAW_DBM);
+
+	if (!dbm || dbm->size < 16)
+		return;
+
+	memset(dbm->ap_vir, 0, dbm->size);
+	memset(dbm->ap_vir, 0x44, 8);
+	memset(dbm->ap_vir + dbm->size - 8, 0x44, 8);
+}
+
 static void send_hs2_sram(struct mtk_ccci *md)
 {
 	struct ccci_smem_region *rt_reg = mtk_ccci_get_smem(md, SMEM_USER_RAW_RUNTIME_DATA);
@@ -744,6 +753,9 @@ static void send_hs2_sram(struct mtk_ccci *md)
 		for (i = 0; i < payload_size / 4; i++)
 			writel(words[i], md->ap_ccif_base + APCCIF_CHDATA + data_off + i * 4);
 	}
+
+	if (md->soc->dbm_guard)
+		fill_dbm_guard(md);
 
 	wmb();
 	mtk_ccci_ccif_send_ch(md, H2D_SRAM);
@@ -1148,6 +1160,13 @@ static void mtk_ccci_wdt_work(struct work_struct *work)
 
 static void mtk_ccci_power_off_md(struct mtk_ccci *md)
 {
+	if (md->soc->power_off) {
+		if (md->md_powered)
+			md->soc->power_off(md);
+		md->md_powered = false;
+		return;
+	}
+
 	if (md->md_powered) {
 		pm_runtime_put_sync(md->dev);
 		md->md_powered = false;
@@ -1159,6 +1178,12 @@ static void mtk_ccci_power_off_md(struct mtk_ccci *md)
 static int mtk_ccci_power_on_md(struct mtk_ccci *md)
 {
 	int ret;
+
+	if (md->soc->power_on) {
+		ret = md->soc->power_on(md);
+		md->md_powered = !ret;
+		return ret;
+	}
 
 	/* topckgen CLK_MODE: clear MD1 clock gate bits 8 and 9 */
 	regmap_update_bits(md->topckgen, 0x0, BIT(8) | BIT(9), 0);
@@ -1207,7 +1232,13 @@ static int mtk_ccci_start_locked(struct mtk_ccci *md)
 	if (md->state != MD_STATE_GATED)
 		return 0;
 
-	if (md->first_boot) {
+	if (md->first_boot && !md->soc->secure_boot) {
+		mtk_ccci_clear_smem(md, true);
+		ret = mtk_ccci_ccif_ringbuf_init(md);
+		if (ret)
+			return ret;
+		md->first_boot = false;
+	} else if (md->first_boot) {
 		/*
 		 * LK powered on MD1 and started MD1 BROM before Linux booted.
 		 * Sync genpd ON, poll BROM completion, then power-cycle MD1 off.
@@ -1280,11 +1311,17 @@ static int mtk_ccci_start_locked(struct mtk_ccci *md)
 		dev_warn(md->dev, "DPMAIF start failed (%d), continuing without data plane\n",
 			 ret);
 
-	/* Release MD1 from reset via TF-A SMC */
-	arm_smccc_smc(MTK_SIP_KERNEL_CCCI_CONTROL, CCCI_SMC_MD_POWER_CONFIG,
-		      MD_KERNEL_BOOT_UP, 0, 0, 0, 0, 0, &res);
-	dev_info(md->dev, "MD1 released: ret=%lu stat0=0x%08lx stat1=0x%08lx\n",
-		 res.a0, res.a1, res.a2);
+	if (md->soc->release) {
+		ret = md->soc->release(md);
+		if (ret)
+			dev_err(md->dev, "failed to release MD1: %d\n", ret);
+	} else {
+		/* Release MD1 from reset via TF-A SMC */
+		arm_smccc_smc(MTK_SIP_KERNEL_CCCI_CONTROL, CCCI_SMC_MD_POWER_CONFIG,
+			      MD_KERNEL_BOOT_UP, 0, 0, 0, 0, 0, &res);
+		dev_info(md->dev, "MD1 released: ret=%lu stat0=0x%08lx stat1=0x%08lx\n",
+			 res.a0, res.a1, res.a2);
+	}
 
 	enable_irq(md->wdt_irq);
 	mtk_ccci_ccif_enable_irqs(md);
@@ -1326,7 +1363,11 @@ static DEVICE_ATTR_RO(state);
 static ssize_t boot_status_show(struct device *dev,
 				struct device_attribute *attr, char *buf)
 {
+	struct mtk_ccci *md = dev_get_drvdata(dev);
 	struct arm_smccc_res res;
+
+	if (!md->soc->secure_boot)
+		return -EOPNOTSUPP;
 
 	arm_smccc_smc(MTK_SIP_KERNEL_CCCI_CONTROL, CCCI_SMC_MD_POWER_CONFIG,
 		      MD_BOOT_STATUS, 0, 0, 0, 0, 0, &res);
@@ -1386,6 +1427,7 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 		return -ENOMEM;
 
 	md->dev = dev;
+	md->soc = of_device_get_match_data(dev);
 	md->first_boot = true;
 	md->state = MD_STATE_GATED;
 	mutex_init(&md->state_lock);
@@ -1450,6 +1492,12 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 	if (ret)
 		goto err_unmap;
 
+	if (md->soc->init) {
+		ret = md->soc->init(md);
+		if (ret)
+			goto err_unmap;
+	}
+
 	ret = mtk_ccci_ccif_init(md);
 	if (ret)
 		goto err_unmap;
@@ -1471,7 +1519,7 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 
 	queue_work(md->wq, &md->start_work);
 
-	dev_info(dev, "MT6877 CCCI modem driver probed\n");
+	dev_info(dev, "CCCI modem driver probed\n");
 	return 0;
 
 err_char:
@@ -1500,8 +1548,10 @@ static void mtk_ccci_remove(struct platform_device *pdev)
 	 * platform_probe()'s dev_pm_domain_attach() can power on the MD1
 	 * genpd if the module is reloaded without a reboot.
 	 */
-	regmap_update_bits(md->topckgen, 0x0, BIT(8) | BIT(9), 0);
-	smc_flight_mode(md, false);
+	if (md->soc->secure_boot) {
+		regmap_update_bits(md->topckgen, 0x0, BIT(8) | BIT(9), 0);
+		smc_flight_mode(md, false);
+	}
 	mutex_unlock(&md->state_lock);
 
 	pm_runtime_disable(&pdev->dev);
@@ -1513,8 +1563,21 @@ static void mtk_ccci_remove(struct platform_device *pdev)
 	memunmap(md->tag_vir);
 }
 
+static const struct mtk_ccci_soc mt6877_ccci_soc = {
+	.nc_smem = md6297_nc_template,
+	.num_nc_smem = ARRAY_SIZE(md6297_nc_template),
+	.c_smem = md6297_c_template,
+	.num_c_smem = ARRAY_SIZE(md6297_c_template),
+	.cache_offset = 0x8000000,
+	.num_queues = CCIF_QUEUE_NUM,
+	.ccif_rst = INFRA_CCIF0_RST_BIT | INFRA_CCIF1_RST_BIT,
+	/* NR + LTE + WCDMA + GSM */
+	.rat_bitmap = BIT(6) | BIT(5) | BIT(4) | BIT(3) | BIT(0),
+	.secure_boot = true,
+};
+
 static const struct of_device_id mtk_ccci_of_match[] = {
-	{ .compatible = "mediatek,mt6877-ccci" },
+	{ .compatible = "mediatek,mt6877-ccci", .data = &mt6877_ccci_soc },
 	{ /* sentinel */ }
 };
 MODULE_DEVICE_TABLE(of, mtk_ccci_of_match);
