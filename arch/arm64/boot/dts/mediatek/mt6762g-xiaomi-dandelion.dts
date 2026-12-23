@@ -75,6 +75,16 @@
 		};
 	};
 
+	gnss_lna: regulator-gnss-lna {
+		compatible = "regulator-fixed";
+		regulator-name = "gnss-lna";
+		regulator-min-microvolt = <2800000>;
+		regulator-max-microvolt = <2800000>;
+		gpio = <&pio 91 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		vin-supply = <&mt6357_vcn28_reg>;
+	};
+
 	leds {
 		compatible = "gpio-leds";
 
@@ -183,6 +193,7 @@
 	pinctrl-names = "default", "active";
 	pinctrl-0 = <&conn_off_pins>;
 	pinctrl-1 = <&conn_pins>;
+	lna-supply = <&gnss_lna>;
 	vcn18-supply = <&mt6357_vcn18_reg>;
 	vcn28-supply = <&mt6357_vcn28_reg>;
 	vcn33-bt-supply = <&mt6357_vcn33_bt_reg>;
