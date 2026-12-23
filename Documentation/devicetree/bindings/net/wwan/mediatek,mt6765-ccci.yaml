@@ -1,0 +1,166 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/net/wwan/mediatek,mt6765-ccci.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6765 integrated modem
+
+maintainers:
+  - Jucan Andrei Daniel <23665744+JucanAndreiDaniel@users.noreply.github.com>
+
+description:
+  The cellular modem of the SoC runs its own firmware from memory the
+  bootloader set aside. The application processor powers and starts it and
+  talks to it through a mailbox (CCIF) with rings in shared memory, and
+  through a DMA engine (CLDMA) for the IP packets.
+
+properties:
+  compatible:
+    const: mediatek,mt6765-ccci
+
+  reg:
+    items:
+      - description: Mailbox, side of the application processor
+      - description: Mailbox, side of the modem
+      - description: Boot vector gate of the modem
+      - description: Watchdog of the modem
+      - description: PLLs of the modem
+      - description: Clock switches of the modem
+      - description: DMA engine, registers that keep their value
+      - description: DMA engine, registers that lose their value
+
+  reg-names:
+    items:
+      - const: ap_ccif0
+      - const: md_ccif0
+      - const: md_boot
+      - const: md_rgu
+      - const: md_pll
+      - const: md_clksw
+      - const: cldma_ao
+      - const: cldma_pd
+
+  interrupts:
+    items:
+      - description: Watchdog of the modem
+      - description: Mailbox, messages
+      - description: Mailbox, shared memory rings
+      - description: DMA engine
+
+  interrupt-names:
+    items:
+      - const: md_wdt
+      - const: ccif0_irq0
+      - const: ccif0_irq1
+      - const: cldma
+
+  clocks:
+    maxItems: 7
+
+  clock-names:
+    items:
+      - const: cldma
+      - const: ccif_ap
+      - const: ccif_md
+      - const: ccif1_ap
+      - const: ccif1_md
+      - const: ccif2_ap
+      - const: ccif2_md
+
+  power-domains:
+    maxItems: 1
+
+  memory-region:
+    maxItems: 1
+    description: The table in which the bootloader describes the modem's memory
+
+  vmodem-supply:
+    description: Core supply of the modem
+
+  mediatek,apmixedsys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The controller of the PLLs
+
+  mediatek,infracfg:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The infrastructure configuration, with resets and bus protection
+
+  mediatek,spm:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The system power manager
+
+  mediatek,topckgen:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The top clock generator
+
+  mediatek,md_drdi_rf_set_idx:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description:
+      Which radio front end the board has. The firmware of the modem asks for
+      the property by this name.
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - interrupt-names
+  - clocks
+  - clock-names
+  - power-domains
+  - memory-region
+  - vmodem-supply
+  - mediatek,apmixedsys
+  - mediatek,infracfg
+  - mediatek,spm
+  - mediatek,topckgen
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/clock/mt6765-clk.h>
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+    #include <dt-bindings/power/mt6765-power.h>
+
+    soc {
+        #address-cells = <2>;
+        #size-cells = <2>;
+
+        modem@10209000 {
+            compatible = "mediatek,mt6765-ccci";
+            reg = <0 0x10209000 0 0x1000>,
+                  <0 0x1020a000 0 0x1000>,
+                  <0 0x20000000 0 0x1000>,
+                  <0 0x200f0000 0 0x1000>,
+                  <0 0x20140000 0 0x1000>,
+                  <0 0x20150000 0 0x1000>,
+                  <0 0x10014000 0 0x1000>,
+                  <0 0x1021b000 0 0x1000>;
+            reg-names = "ap_ccif0", "md_ccif0", "md_boot", "md_rgu",
+                        "md_pll", "md_clksw", "cldma_ao", "cldma_pd";
+            interrupts = <GIC_SPI 261 IRQ_TYPE_EDGE_FALLING>,
+                         <GIC_SPI 148 IRQ_TYPE_LEVEL_LOW>,
+                         <GIC_SPI 149 IRQ_TYPE_LEVEL_LOW>,
+                         <GIC_SPI 165 IRQ_TYPE_LEVEL_HIGH>;
+            interrupt-names = "md_wdt", "ccif0_irq0", "ccif0_irq1", "cldma";
+            clocks = <&infracfg CLK_IFR_CLDMA_BCLK>,
+                     <&infracfg CLK_IFR_CCIF_AP>,
+                     <&infracfg CLK_IFR_CCIF_MD>,
+                     <&infracfg CLK_IFR_CCIF1_AP>,
+                     <&infracfg CLK_IFR_CCIF1_MD>,
+                     <&infracfg CLK_IFR_CCIF2_AP>,
+                     <&infracfg CLK_IFR_CCIF2_MD>;
+            clock-names = "cldma", "ccif_ap", "ccif_md", "ccif1_ap",
+                          "ccif1_md", "ccif2_ap", "ccif2_md";
+            power-domains = <&spm MT6765_POWER_DOMAIN_MD>;
+            memory-region = <&ccci_tag_mem>;
+            vmodem-supply = <&mt6357_vmodem_reg>;
+            mediatek,apmixedsys = <&apmixed>;
+            mediatek,infracfg = <&infracfg>;
+            mediatek,spm = <&scpsys>;
+            mediatek,topckgen = <&topckgen>;
+        };
+    };
