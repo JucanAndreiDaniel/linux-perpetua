@@ -21,6 +21,7 @@ obj-$(CONFIG_BT_MRVL_SDIO)	+= btmrvl_sdio.o
 obj-$(CONFIG_BT_MTKSDIO)	+= btmtksdio.o
 obj-$(CONFIG_BT_MTKUART)	+= btmtkuart.o
 obj-$(CONFIG_BT_MT6765)		+= btmt6765.o
+btmt6765-y			:= btmt6765_core.o btmt6765_sco.o btmt6765_cvsd.o
 obj-$(CONFIG_BT_MTKSOC)		+= btmtksoc.o
 obj-$(CONFIG_BT_QCOMSMD)	+= btqcomsmd.o
 obj-$(CONFIG_BT_BCM)		+= btbcm.o
