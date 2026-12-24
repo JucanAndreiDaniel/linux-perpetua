@@ -31,6 +31,7 @@
 #include <linux/reset-controller.h>
 #include <linux/serdev.h>
 #include <linux/skbuff.h>
+#include <linux/suspend.h>
 #include <linux/unaligned.h>
 #include <linux/usb.h>
 
@@ -124,6 +125,13 @@ struct btmt6765 {
 	unsigned long restart_time;
 	unsigned int restarts;
 	bool bt_on;
+
+	/* What to start again, after a hang or system sleep */
+	struct notifier_block pm_nb;
+	struct device *stopped_wifi;
+	bool stopped;
+	bool stopped_bt;
+	bool stopped_gnss;
 
 	struct gnss_device *gnss;
 	bool gnss_registered;
@@ -823,54 +831,106 @@ static void btmt6765_gnss_unregister(struct btmt6765 *bdev)
  * All radios depend on one processor, and only a power cycle brings it back
  * for sure. Wi-Fi uses its registers and must be gone before.
  */
-static void btmt6765_restart_work(struct work_struct *work)
+static void btmt6765_stop_radios(struct btmt6765 *bdev)
 {
-	struct btmt6765 *bdev = container_of(to_delayed_work(work),
-					     struct btmt6765, restart_work);
-	bool had_gnss = bdev->gnss_open;
 	struct device *wifi;
-	bool had_bt;
-	int ret = 0;
-
-	if (time_after(jiffies, bdev->restart_time + RESTART_FORGET))
-		bdev->restarts = 0;
-	bdev->restarts++;
-	bdev->restart_time = jiffies;
-	dev_warn(bdev->dev, "restarting all radios\n");
 
 	scoped_guard(mutex, &bdev->power_lock)
 		wifi = get_device(bdev->wifi);
 	if (wifi)
 		device_release_driver(wifi);
 
-	had_bt = xchg(&bdev->bt_on, false);
+	bdev->stopped_wifi = wifi;
+	bdev->stopped_gnss = bdev->gnss_open;
+	bdev->stopped_bt = xchg(&bdev->bt_on, false);
 	btmt6765_sco_stop(bdev->sco);
 
-	scoped_guard(mutex, &bdev->power_lock) {
+	scoped_guard(mutex, &bdev->power_lock)
 		btmt6765_down(bdev);
-		if (bdev->users)
+	bdev->stopped = true;
+}
+
+static void btmt6765_start_radios(struct btmt6765 *bdev)
+{
+	int ret = 0;
+
+	bdev->stopped = false;
+
+	scoped_guard(mutex, &bdev->power_lock)
+		if (bdev->users && !bdev->up)
 			ret = btmt6765_up(bdev);
-	}
 	if (ret)
 		dev_err(bdev->dev, "restart failed: %d\n", ret);
 
 	/* User space loads the firmware of the GNSS core after an open. */
-	if (had_gnss) {
+	if (bdev->stopped_gnss) {
 		btmt6765_gnss_unregister(bdev);
 		ret = btmt6765_gnss_register(bdev);
 		if (ret)
 			dev_err(bdev->dev, "no GNSS after restart: %d\n", ret);
 	}
 
-	if (had_bt)
+	if (bdev->stopped_bt)
 		hci_reset_dev(bdev->hdev);
 
-	if (wifi) {
-		ret = device_attach(wifi);
+	if (bdev->stopped_wifi) {
+		ret = device_attach(bdev->stopped_wifi);
 		if (ret < 0)
 			dev_err(bdev->dev, "no Wi-Fi after restart: %d\n", ret);
-		put_device(wifi);
+		put_device(bdev->stopped_wifi);
+		bdev->stopped_wifi = NULL;
 	}
+}
+
+static void btmt6765_restart_work(struct work_struct *work)
+{
+	struct btmt6765 *bdev = container_of(to_delayed_work(work),
+					     struct btmt6765, restart_work);
+
+	if (!bdev->stopped) {
+		if (time_after(jiffies, bdev->restart_time + RESTART_FORGET))
+			bdev->restarts = 0;
+		bdev->restarts++;
+		bdev->restart_time = jiffies;
+		dev_warn(bdev->dev, "restarting all radios\n");
+
+		btmt6765_stop_radios(bdev);
+	}
+
+	btmt6765_start_radios(bdev);
+}
+
+/*
+ * The subsystem keeps the oscillator of the SoC running, also when its
+ * processor sleeps. Switch it off for system sleep unless a Bluetooth device
+ * is connected or GNSS is in use. Wi-Fi disconnects in either case. Loading
+ * the firmware takes a second: don't let the resume wait for it.
+ */
+static int btmt6765_pm_notify(struct notifier_block *nb, unsigned long event,
+			      void *data)
+{
+	struct btmt6765 *bdev = container_of(nb, struct btmt6765, pm_nb);
+
+	switch (event) {
+	case PM_SUSPEND_PREPARE:
+		cancel_delayed_work_sync(&bdev->restart_work);
+		if (bdev->stopped)
+			break;
+		if (READ_ONCE(bdev->gnss_open) || hci_conn_count(bdev->hdev))
+			hci_suspend_dev(bdev->hdev);
+		else
+			btmt6765_stop_radios(bdev);
+		break;
+	case PM_POST_SUSPEND:
+		if (bdev->stopped)
+			queue_delayed_work(system_freezable_wq,
+					   &bdev->restart_work, 0);
+		else
+			hci_resume_dev(bdev->hdev);
+		break;
+	}
+
+	return NOTIFY_DONE;
 }
 
 /* Wi-Fi asks for it from places that must not wait for their own removal. */
@@ -1007,6 +1067,8 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	hdev->set_bdaddr = btmtk_set_bdaddr;
 	SET_HCIDEV_DEV(hdev, dev);
 	hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
+	/* The driver decides what happens to it: see btmt6765_pm_notify(). */
+	hci_set_quirk(hdev, HCI_QUIRK_NO_SUSPEND_NOTIFIER);
 	/* All chips have the same address. */
 	hci_set_quirk(hdev, HCI_QUIRK_INVALID_BDADDR);
 	/* It announces a synchronization train, but has no command for it. */
@@ -1052,13 +1114,20 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	if (ret)
 		goto err_gnss;
 
-	/* Wi-Fi can start from here on. */
-	ret = of_genpd_add_provider_simple(dev->of_node, &bdev->wifi_pd);
+	bdev->pm_nb.notifier_call = btmt6765_pm_notify;
+	ret = register_pm_notifier(&bdev->pm_nb);
 	if (ret)
 		goto err_gnss;
 
+	/* Wi-Fi can start from here on. */
+	ret = of_genpd_add_provider_simple(dev->of_node, &bdev->wifi_pd);
+	if (ret)
+		goto err_notifier;
+
 	return 0;
 
+err_notifier:
+	unregister_pm_notifier(&bdev->pm_nb);
 err_gnss:
 	btmt6765_gnss_unregister(bdev);
 err_genpd:
@@ -1073,7 +1142,9 @@ static void btmt6765_remove(struct serdev_device *serdev)
 {
 	struct btmt6765 *bdev = serdev_device_get_drvdata(serdev);
 
+	unregister_pm_notifier(&bdev->pm_nb);
 	disable_delayed_work_sync(&bdev->restart_work);
+	put_device(bdev->stopped_wifi);
 	btmt6765_gnss_unregister(bdev);
 	of_genpd_del_provider(serdev->dev.of_node);
 	pm_genpd_remove(&bdev->wifi_pd);
@@ -1081,11 +1152,7 @@ static void btmt6765_remove(struct serdev_device *serdev)
 	hci_free_dev(bdev->hdev);
 }
 
-/*
- * Without power the subsystem loses its firmware, which takes the radios
- * seconds to load. Keep it running while one is in use, as stock does, but let
- * its processor sleep.
- */
+/* Still in use, for a connection: let its processor sleep in between. */
 static int btmt6765_suspend(struct device *dev)
 {
 	struct btmt6765 *bdev = dev_get_drvdata(dev);
