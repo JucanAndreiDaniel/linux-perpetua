@@ -80,6 +80,15 @@ config MTK_MCDI
 	  driver. Say yes on this SoC: without it the CPUs do not come back from
 	  their idle states.
 
+config MTK_SPM_SUSPEND
+	bool "MediaTek MT6765 system sleep"
+	depends on ARM_PSCI_FW && SUSPEND && MTK_MCDI
+	default ARCH_MEDIATEK
+	help
+	  Switches off the oscillator and puts the memory into self-refresh
+	  while the system sleeps. Say yes on the MT6765: without it a sleeping
+	  system needs several times the power.
+
 config MTK_MMSYS
 	tristate "MediaTek MMSYS Support"
 	default ARCH_MEDIATEK
