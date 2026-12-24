@@ -21,6 +21,11 @@ properties:
   compatible:
     const: mediatek,mt6765-connectivity
 
+  interrupts:
+    maxItems: 1
+    description:
+      Asserted when voice packets are ready in the memory of the subsystem.
+
   mediatek,consys:
     $ref: /schemas/types.yaml#/definitions/phandle
     description: The registers of the subsystem.
