@@ -66,6 +66,12 @@
 #define WDT_NONRST2_RECOVERY	BIT(1)
 #define WDT_NONRST2_BOOTLOADER	BIT(2)
 
+#define WDT_REQ_MODE		0x30
+#define WDT_REQ_MODE_KEY	0x33000000
+#define WDT_REQ_IRQ_EN		0x34
+#define WDT_REQ_IRQ_KEY		0x44000000
+#define WDT_REQ_SPM		BIT(1)
+
 #define WDT_SWSYSRST_EN		0xfc
 
 #define DRV_NAME		"mtk-wdt"
@@ -90,6 +96,7 @@ struct mtk_wdt_dev {
 struct mtk_wdt_data {
 	int toprgu_sw_rst_num;
 	bool has_swsysrst_en;
+	bool spm_reset;
 };
 
 static const struct mtk_wdt_data mt2712_data = {
@@ -102,6 +109,7 @@ static const struct mtk_wdt_data mt6735_data = {
 
 static const struct mtk_wdt_data mt6765_data = {
 	.toprgu_sw_rst_num = MT6765_TOPRGU_SW_RST_NUM,
+	.spm_reset = true,
 };
 
 static const struct mtk_wdt_data mt6795_data = {
@@ -431,6 +439,20 @@ static int mtk_wdt_reboot_notifier(struct notifier_block *nb,
 	return NOTIFY_DONE;
 }
 
+/*
+ * This watchdog stops in system sleep. The SPM, which controls the sleep, has
+ * one of its own: let it reset the system instead of raising an interrupt.
+ */
+static void mtk_wdt_allow_spm_reset(struct mtk_wdt_dev *mtk_wdt)
+{
+	u32 val;
+
+	val = readl(mtk_wdt->wdt_base + WDT_REQ_IRQ_EN) & ~WDT_REQ_SPM;
+	writel(val | WDT_REQ_IRQ_KEY, mtk_wdt->wdt_base + WDT_REQ_IRQ_EN);
+	val = readl(mtk_wdt->wdt_base + WDT_REQ_MODE) | WDT_REQ_SPM;
+	writel(val | WDT_REQ_MODE_KEY, mtk_wdt->wdt_base + WDT_REQ_MODE);
+}
+
 static int mtk_wdt_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -494,6 +516,9 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 			return err;
 
 		mtk_wdt->has_swsysrst_en = wdt_data->has_swsysrst_en;
+
+		if (wdt_data->spm_reset)
+			mtk_wdt_allow_spm_reset(mtk_wdt);
 	}
 
 	mtk_wdt->disable_wdt_extrst =
