@@ -49,7 +49,10 @@ properties:
     maxItems: 1
 
   memory-region:
-    maxItems: 1
+    minItems: 1
+    items:
+      - description: Memory of the firmware
+      - description: Memory for DMA, where the radio can't access all of it
 
   resets:
     maxItems: 1
@@ -312,6 +315,16 @@ allOf:
     else:
       properties:
         interrupts:
+          maxItems: 1
+  - if:
+      properties:
+        compatible:
+          not:
+            contains:
+              const: mediatek,mt6765-wifi
+    then:
+      properties:
+        memory-region:
           maxItems: 1
   - if:
       properties:
