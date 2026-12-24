@@ -147,6 +147,7 @@ struct btmt6765 {
 	unsigned int evt_len;
 	struct completion evt_done;
 	struct mutex wmt_lock;
+	bool asleep;
 };
 
 /* The processor sleeps when it has nothing to do. */
@@ -501,7 +502,12 @@ static int btmt6765_start(struct btmt6765 *bdev)
 		return ret;
 
 	/* Wi-Fi does not start without it. */
-	return WMT(bdev, "calibration", 0x01, 0x14, 0x01, 0x00, 0x01);
+	ret = WMT(bdev, "calibration", 0x01, 0x14, 0x01, 0x00, 0x01);
+	if (ret)
+		return ret;
+
+	/* The oscillator is shared with the SoC: release it when asleep. */
+	return WMT(bdev, "oscillator", 0x01, 0x0a, 0x02, 0x00, 0x08, 0x03);
 }
 
 static int btmt6765_up(struct btmt6765 *bdev)
@@ -717,12 +723,27 @@ static int btmt6765_flush(struct hci_dev *hdev)
 static int btmt6765_setup(struct hci_dev *hdev)
 {
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
+	struct btmtk_tci_sleep sleep = {
+		.mode = 5,
+		.duration = cpu_to_le16(0x640),
+		.host_duration = cpu_to_le16(0x640),
+	};
+	struct sk_buff *skb;
 	int ret;
 
 	ret = WMT(bdev, "Bluetooth on", 0x01, 0x06, 0x02, 0x00, 0x00, 0x01);
 	WRITE_ONCE(bdev->bt_on, !ret);
+	if (ret)
+		return ret;
 
-	return ret;
+	/* Without this Bluetooth never lets the processor sleep. */
+	skb = __hci_cmd_sync(hdev, 0xfc7a, sizeof(sleep), &sleep,
+			     HCI_CMD_TIMEOUT);
+	if (IS_ERR(skb))
+		return PTR_ERR(skb);
+	kfree_skb(skb);
+
+	return 0;
 }
 
 static int btmt6765_shutdown(struct hci_dev *hdev)
@@ -1062,20 +1083,52 @@ static void btmt6765_remove(struct serdev_device *serdev)
 
 /*
  * Without power the subsystem loses its firmware, which takes the radios
- * seconds to load. Keep it running while one is in use, as stock does.
+ * seconds to load. Keep it running while one is in use, as stock does, but let
+ * its processor sleep.
  */
 static int btmt6765_suspend(struct device *dev)
 {
 	struct btmt6765 *bdev = dev_get_drvdata(dev);
 
 	guard(mutex)(&bdev->power_lock);
-	if (bdev->users)
-		device_set_awake_path(dev);
+	if (!bdev->up)
+		return 0;
+
+	device_set_awake_path(dev);
+
+	/* The GNSS core works through the processor. */
+	if (READ_ONCE(bdev->gnss_open))
+		return 0;
+
+	flush_work(&bdev->tx_work);
+	bdev->asleep = !WMT(bdev, "sleep", 0x01, 0x03, 0x01, 0x00, 0x01);
 
 	return 0;
 }
 
-static DEFINE_SIMPLE_DEV_PM_OPS(btmt6765_pm_ops, btmt6765_suspend, NULL);
+static int btmt6765_resume(struct device *dev)
+{
+	struct btmt6765 *bdev = dev_get_drvdata(dev);
+
+	guard(mutex)(&bdev->power_lock);
+	if (!bdev->asleep)
+		return 0;
+
+	bdev->asleep = false;
+
+	guard(mutex)(&bdev->wmt_lock);
+	reinit_completion(&bdev->evt_done);
+	scoped_guard(mutex, &bdev->tx_lock)
+		btmt6765_wake(bdev);
+	if (!wait_for_completion_timeout(&bdev->evt_done, STP_TIMEOUT))
+		dev_err(dev, "no answer after sleep, processor at %#x\n",
+			readl(bdev->base + CONN_MCU_PC));
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(btmt6765_pm_ops, btmt6765_suspend,
+				btmt6765_resume);
 
 static const struct of_device_id btmt6765_of_match[] = {
 	{ .compatible = "mediatek,mt6765-connectivity" },
