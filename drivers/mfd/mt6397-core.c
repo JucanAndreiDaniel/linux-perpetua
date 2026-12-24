@@ -115,6 +115,10 @@ static const struct resource mt6357_battery_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_BAT_L, "low"),
 };
 
+static const struct resource mt6357_charger_type_resources[] = {
+	DEFINE_RES_IRQ(MT6357_IRQ_CHRDET_EDGE),
+};
+
 static const struct resource mt6357_keys_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_PWRKEY, "powerkey"),
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_HOMEKEY, "homekey"),
@@ -188,6 +192,11 @@ static const struct mfd_cell mt6357_devs[] = {
 		.of_compatible = "mediatek,mt6357-battery",
 		.num_resources = ARRAY_SIZE(mt6357_battery_resources),
 		.resources = mt6357_battery_resources,
+	}, {
+		.name = "mt6357-charger-type",
+		.of_compatible = "mediatek,mt6357-charger-type",
+		.num_resources = ARRAY_SIZE(mt6357_charger_type_resources),
+		.resources = mt6357_charger_type_resources,
 	}, {
 		.name = "mt6357-regulator",
 	}, {
