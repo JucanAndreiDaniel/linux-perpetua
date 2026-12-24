@@ -43,6 +43,12 @@ properties:
         - description: the charge current, in microampere
         - description: the charge voltage, in microvolt
 
+  mediatek,low-voltage-cpu-khz:
+    $ref: /schemas/types.yaml#/definitions/uint32
+    description:
+      The highest CPU frequency while the voltage of the battery drops under
+      load. Without it, nothing reacts to a low voltage.
+
   shunt-resistor-micro-ohms:
     description: The value of the sense resistor.
 
