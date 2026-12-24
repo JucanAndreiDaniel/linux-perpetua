@@ -645,6 +645,10 @@
 		};
 	};
 
+	rng {
+		compatible = "mediatek,mt6765-rng";
+	};
+
 	timer {
 		compatible = "arm,armv8-timer";
 		interrupt-parent = <&gic>;
