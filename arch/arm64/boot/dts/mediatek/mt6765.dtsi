@@ -918,6 +918,7 @@
 			interrupts = <GIC_SPI 192 IRQ_TYPE_LEVEL_HIGH>;
 			clocks = <&topckgen CLK_TOP_SCP_SEL>;
 			clock-names = "main";
+			mediatek,infracfg = <&infracfg>;
 			status = "disabled";
 		};
 
