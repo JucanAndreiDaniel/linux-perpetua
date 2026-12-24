@@ -415,6 +415,10 @@ static int mtk_crtc_ddp_hw_init(struct mtk_crtc *mtk_crtc)
 
 		mtk_ddp_comp_config(comp, width, height, vrefresh, bpc, NULL);
 		mtk_ddp_comp_start(comp);
+
+		/* They were lost with the power. */
+		mtk_ddp_gamma_set(comp, crtc->state);
+		mtk_ddp_ctm_set(comp, crtc->state);
 	}
 	mtk_mutex_enable(mtk_crtc->mutex);
 
