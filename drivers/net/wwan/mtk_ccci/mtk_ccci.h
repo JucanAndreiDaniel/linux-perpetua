@@ -474,6 +474,14 @@ struct mtk_ccci {
 	struct work_struct exc_work;
 	struct work_struct start_work;
 	struct work_struct wdt_work;
+
+	/* A modem that crashed comes back with a new start. */
+	struct delayed_work restart_work;
+	unsigned long restart_time;
+	unsigned int restarts;
+	/* The number of starts, to tell old users of a port */
+	unsigned int session;
+
 	struct mtk_ccci_queue queues[CCIF_QUEUE_NUM];
 	u16 tx_seq[CCCI_MAX_CH_NUM];
 	spinlock_t seq_lock;
@@ -516,7 +524,8 @@ bool mtk_ccci_rpc_handle(struct mtk_ccci *md, struct sk_buff *skb);
 int mtk_ccci_char_init(struct mtk_ccci *md);
 void mtk_ccci_char_fini(struct mtk_ccci *md);
 bool mtk_ccci_char_deliver(struct mtk_ccci *md, u16 rx_ch, struct sk_buff *skb);
-void mtk_ccci_char_flush_fs(struct mtk_ccci *md);
+void mtk_ccci_char_reset(struct mtk_ccci *md);
+void mtk_ccci_recover(struct mtk_ccci *md);
 
 /* DPMAIF IP data plane + CCMNI netdevs (mtk_ccci_dpmaif.c) */
 int mtk_ccci_dpmaif_init(struct mtk_ccci *md);

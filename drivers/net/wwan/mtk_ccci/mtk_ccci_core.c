@@ -23,6 +23,10 @@
 
 #include "mtk_ccci.h"
 
+#define MD_RESTART_DELAY	(5 * HZ)
+#define MD_RESTART_MAX		5
+#define MD_RESTART_FORGET	(3600 * HZ)
+
 /* LK ccci_tag_mem v2 structures */
 #define CCCI_TAG_NAME_LEN_V2		64
 #define CCB_CACHE_MIN_SIZE		(2 * 1024 * 1024)
@@ -1131,6 +1135,7 @@ static void handle_control_msg(struct mtk_ccci *md, const struct ccci_header *hd
 			hdr->data[1], hdr->reserved);
 		md->state = MD_STATE_EXCEPTION;
 		mtk_ccci_dump_status(md, "ctrl_ex");
+		mtk_ccci_recover(md);
 		break;
 	default:
 		break;
@@ -1238,6 +1243,7 @@ static void mtk_ccci_wdt_work(struct work_struct *work)
 
 	md->state = MD_STATE_EXCEPTION;
 	mtk_ccci_dump_status(md, "md_wdt");
+	mtk_ccci_recover(md);
 }
 
 static void mtk_ccci_power_off_md(struct mtk_ccci *md)
@@ -1293,7 +1299,7 @@ static int mtk_ccci_stop_locked(struct mtk_ccci *md)
 	disable_irq(md->wdt_irq);
 	mtk_ccci_ccif_disable_irqs(md);
 	mtk_ccci_dpmaif_stop(md);
-	mtk_ccci_char_flush_fs(md);
+	mtk_ccci_char_reset(md);
 	mtk_ccci_power_off_md(md);
 
 	if (md->clks_enabled) {
@@ -1426,10 +1432,51 @@ static int mtk_ccci_start_locked(struct mtk_ccci *md)
 static void mtk_ccci_start_work(struct work_struct *work)
 {
 	struct mtk_ccci *md = container_of(work, struct mtk_ccci, start_work);
+	int ret;
 
 	mutex_lock(&md->state_lock);
-	mtk_ccci_start_locked(md);
+	ret = mtk_ccci_start_locked(md);
 	mutex_unlock(&md->state_lock);
+
+	if (ret)
+		mtk_ccci_recover(md);
+}
+
+/* The modem saves what it knows about a crash first. */
+void mtk_ccci_recover(struct mtk_ccci *md)
+{
+	queue_delayed_work(system_freezable_wq, &md->restart_work,
+			   MD_RESTART_DELAY);
+}
+
+static void mtk_ccci_restart_work(struct work_struct *work)
+{
+	struct mtk_ccci *md = container_of(to_delayed_work(work),
+					   struct mtk_ccci, restart_work);
+	int ret;
+
+	guard(mutex)(&md->state_lock);
+
+	/* User space may have been faster. */
+	if (md->state == MD_STATE_GATED || md->state == MD_STATE_READY)
+		return;
+
+	if (time_after(jiffies, md->restart_time + MD_RESTART_FORGET))
+		md->restarts = 0;
+	if (md->restarts == MD_RESTART_MAX) {
+		dev_err(md->dev, "the modem keeps crashing, it stays off\n");
+		mtk_ccci_stop_locked(md);
+		return;
+	}
+	md->restarts++;
+	md->restart_time = jiffies;
+
+	dev_warn(md->dev, "restarting the modem\n");
+	mtk_ccci_stop_locked(md);
+	msleep(100);
+	ret = mtk_ccci_start_locked(md);
+	if (ret)
+		mtk_ccci_recover(md);
 }
 
 /* Sysfs interface */
@@ -1473,6 +1520,8 @@ static ssize_t control_store(struct device *dev, struct device_attribute *attr,
 		mtk_ccci_stop_locked(md);
 		msleep(100);
 		ret = mtk_ccci_start_locked(md);
+	} else if (sysfs_streq(buf, "crash")) {
+		ret = mtk_ccci_ccif_send_ch(md, H2D_FORCE_MD_ASSERT);
 	} else if (sysfs_streq(buf, "dump")) {
 		mtk_ccci_dump_status(md, "sysfs");
 	} else {
@@ -1517,6 +1566,7 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 	init_completion(&md->hs2_done);
 	INIT_WORK(&md->start_work, mtk_ccci_start_work);
 	INIT_WORK(&md->wdt_work, mtk_ccci_wdt_work);
+	INIT_DELAYED_WORK(&md->restart_work, mtk_ccci_restart_work);
 	platform_set_drvdata(pdev, md);
 
 	md->ap_ccif_base = devm_platform_ioremap_resource_byname(pdev, "ap_ccif0");
@@ -1624,6 +1674,7 @@ static void mtk_ccci_remove(struct platform_device *pdev)
 	cancel_work_sync(&md->start_work);
 	cancel_work_sync(&md->exc_work);
 	cancel_work_sync(&md->wdt_work);
+	disable_delayed_work_sync(&md->restart_work);
 
 	mutex_lock(&md->state_lock);
 	mtk_ccci_stop_locked(md);
