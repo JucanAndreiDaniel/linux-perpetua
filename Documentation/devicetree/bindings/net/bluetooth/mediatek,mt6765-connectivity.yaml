@@ -50,6 +50,12 @@ properties:
     const: 0
     description: The subsystem powers Wi-Fi.
 
+  '#reset-cells':
+    const: 0
+    description:
+      The reset restarts the processor, and with it all radios. Wi-Fi needs it
+      when its firmware hangs.
+
   lna-supply:
     description: The supply or switch of the amplifier at the GNSS antenna.
 
@@ -67,6 +73,7 @@ properties:
 
 required:
   - '#power-domain-cells'
+  - '#reset-cells'
   - compatible
   - mediatek,consys
   - mediatek,infracfg
