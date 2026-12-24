@@ -8,6 +8,8 @@
 #include "dma.h"
 #include "mt76_connac.h"
 
+#define MT76_RX_REFILL_INTERVAL	msecs_to_jiffies(20)
+
 static struct mt76_txwi_cache *
 mt76_alloc_txwi(struct mt76_dev *dev)
 {
@@ -772,6 +774,15 @@ free_skb:
 	return ret;
 }
 
+/* An empty ring raises no interrupt, so nothing else would fill it again */
+static void mt76_dma_rx_refill_timer(struct timer_list *t)
+{
+	struct mt76_queue *q = timer_container_of(q, t, rx_refill_timer);
+	struct mt76_dev *dev = q->dev;
+
+	napi_schedule(&dev->napi[q - dev->q_rx]);
+}
+
 static int
 mt76_dma_rx_fill_buf(struct mt76_dev *dev, struct mt76_queue *q,
 		     bool allow_direct)
@@ -810,6 +821,10 @@ done:
 	if (frames || mt76_queue_is_wed_rx(q))
 		mt76_dma_kick_queue(dev, q);
 
+	if (q->queued < q->ndesc - 1)
+		mod_timer(&q->rx_refill_timer,
+			  jiffies + MT76_RX_REFILL_INTERVAL);
+
 	return frames;
 }
 
@@ -834,6 +849,7 @@ mt76_dma_alloc_queue(struct mt76_dev *dev, struct mt76_queue *q,
 
 	spin_lock_init(&q->lock);
 	spin_lock_init(&q->cleanup_lock);
+	timer_setup(&q->rx_refill_timer, mt76_dma_rx_refill_timer, 0);
 
 	q->regs = dev->mmio.regs + ring_base + idx * MT_RING_SIZE;
 	q->ndesc = n_desc;
@@ -1217,6 +1233,7 @@ void mt76_dma_cleanup(struct mt76_dev *dev)
 	mt76_for_each_q_rx(dev, i) {
 		struct mt76_queue *q = &dev->q_rx[i];
 
+		timer_shutdown_sync(&q->rx_refill_timer);
 		netif_napi_del(&dev->napi[i]);
 		mt76_dma_rx_cleanup(dev, q);
 

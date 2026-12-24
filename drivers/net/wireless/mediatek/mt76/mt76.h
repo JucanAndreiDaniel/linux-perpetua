@@ -265,6 +265,7 @@ struct mt76_queue {
 	dma_addr_t desc_dma;
 	struct sk_buff *rx_head;
 	struct page_pool *page_pool;
+	struct timer_list rx_refill_timer;
 };
 
 struct mt76_mcu_ops {
