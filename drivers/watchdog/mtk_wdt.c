@@ -510,7 +510,18 @@ static int mtk_wdt_probe(struct platform_device *pdev)
 	return 0;
 }
 
+/* User space can't ping any more. Give the devices the whole time to suspend. */
 static int mtk_wdt_suspend(struct device *dev)
+{
+	struct mtk_wdt_dev *mtk_wdt = dev_get_drvdata(dev);
+
+	if (watchdog_active(&mtk_wdt->wdt_dev))
+		mtk_wdt_ping(&mtk_wdt->wdt_dev);
+
+	return 0;
+}
+
+static int mtk_wdt_suspend_noirq(struct device *dev)
 {
 	struct mtk_wdt_dev *mtk_wdt = dev_get_drvdata(dev);
 
@@ -520,7 +531,7 @@ static int mtk_wdt_suspend(struct device *dev)
 	return 0;
 }
 
-static int mtk_wdt_resume(struct device *dev)
+static int mtk_wdt_resume_noirq(struct device *dev)
 {
 	struct mtk_wdt_dev *mtk_wdt = dev_get_drvdata(dev);
 
@@ -549,8 +560,10 @@ static const struct of_device_id mtk_wdt_dt_ids[] = {
 };
 MODULE_DEVICE_TABLE(of, mtk_wdt_dt_ids);
 
-static DEFINE_SIMPLE_DEV_PM_OPS(mtk_wdt_pm_ops,
-				mtk_wdt_suspend, mtk_wdt_resume);
+static const struct dev_pm_ops mtk_wdt_pm_ops = {
+	SYSTEM_SLEEP_PM_OPS(mtk_wdt_suspend, NULL)
+	NOIRQ_SYSTEM_SLEEP_PM_OPS(mtk_wdt_suspend_noirq, mtk_wdt_resume_noirq)
+};
 
 static struct platform_driver mtk_wdt_driver = {
 	.probe		= mtk_wdt_probe,
