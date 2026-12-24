@@ -126,6 +126,11 @@ static const struct resource mt6357_keys_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_HOMEKEY_R, "homekey_r"),
 };
 
+static const struct resource mt6357_regulator_resources[] = {
+	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_VIBR_OC, "vibr"),
+	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_VMCH_OC, "vmch"),
+};
+
 static const struct resource mt6331_keys_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6331_IRQ_STATUS_PWRKEY, "powerkey"),
 	DEFINE_RES_IRQ_NAMED(MT6331_IRQ_STATUS_HOMEKEY, "homekey"),
@@ -199,6 +204,8 @@ static const struct mfd_cell mt6357_devs[] = {
 		.resources = mt6357_charger_type_resources,
 	}, {
 		.name = "mt6357-regulator",
+		.num_resources = ARRAY_SIZE(mt6357_regulator_resources),
+		.resources = mt6357_regulator_resources,
 	}, {
 		.name = "mt6357-rtc",
 		.num_resources = ARRAY_SIZE(mt6357_rtc_resources),
