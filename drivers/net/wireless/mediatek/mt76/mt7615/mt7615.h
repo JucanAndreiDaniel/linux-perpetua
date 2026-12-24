@@ -266,6 +266,8 @@ struct mt7615_dev {
 	struct work_struct mcu_work;
 
 	struct work_struct reset_work;
+	/* Restarts the device when the firmware does not answer any more. */
+	struct reset_control *reset;
 	wait_queue_head_t reset_wait;
 	u32 reset_state;
 

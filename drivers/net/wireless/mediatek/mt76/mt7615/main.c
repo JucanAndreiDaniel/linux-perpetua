@@ -855,6 +855,16 @@ static int mt7615_set_rts_threshold(struct ieee80211_hw *hw, int radio_idx,
 }
 
 static int
+mt7615_ampdu_tx_stop(struct mt7615_dev *dev,
+		     struct ieee80211_ampdu_params *params)
+{
+	int ret = mt7615_mcu_add_tx_ba(dev, params, false);
+
+	/* Without firmware there is no session either. */
+	return test_bit(MT76_MCU_RESET, &dev->mphy.state) ? 0 : ret;
+}
+
+static int
 mt7615_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		    struct ieee80211_ampdu_params *params)
 {
@@ -896,7 +906,7 @@ mt7615_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 	case IEEE80211_AMPDU_TX_STOP_FLUSH:
 	case IEEE80211_AMPDU_TX_STOP_FLUSH_CONT:
 		mtxq->aggr = false;
-		ret = mt7615_mcu_add_tx_ba(dev, params, false);
+		ret = mt7615_ampdu_tx_stop(dev, params);
 		break;
 	case IEEE80211_AMPDU_TX_START:
 		ssn = mt7615_mac_get_sta_tid_sn(dev, msta->wcid.idx, tid);
@@ -905,7 +915,7 @@ mt7615_ampdu_action(struct ieee80211_hw *hw, struct ieee80211_vif *vif,
 		break;
 	case IEEE80211_AMPDU_TX_STOP_CONT:
 		mtxq->aggr = false;
-		ret = mt7615_mcu_add_tx_ba(dev, params, false);
+		ret = mt7615_ampdu_tx_stop(dev, params);
 		ieee80211_stop_tx_ba_cb_irqsafe(vif, sta->addr, tid);
 		break;
 	}
