@@ -9,6 +9,7 @@
 
 #include <linux/bitfield.h>
 #include <linux/delay.h>
+#include <linux/devm-helpers.h>
 #include <linux/interrupt.h>
 #include <linux/mfd/mt6357/registers.h>
 #include <linux/mfd/mt6397/core.h>
@@ -20,6 +21,7 @@
 #include <linux/power_supply.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
+#include <linux/workqueue.h>
 
 #define CHR_TOP_CON0_CHRDET	BIT(4)
 
@@ -56,6 +58,7 @@ struct mt6357_charger_type {
 	struct power_supply *psy;
 	enum power_supply_usb_type type;
 	bool online;
+	struct work_struct work;
 };
 
 /* What the comparator says about one setting of the data lines, or an error */
@@ -145,21 +148,24 @@ static int mt6357_charger_type_get(struct mt6357_charger_type *ct)
 	return type;
 }
 
-static irqreturn_t mt6357_charger_type_irq(int irq, void *data)
+static void mt6357_charger_type_work(struct work_struct *work)
 {
+	struct mt6357_charger_type *ct = container_of(work, struct mt6357_charger_type,
+						      work);
 	enum power_supply_usb_type type = POWER_SUPPLY_USB_TYPE_UNKNOWN;
-	struct mt6357_charger_type *ct = data;
 	unsigned int val;
 	bool online;
 	int ret;
 
 	ret = regmap_read(ct->regmap, MT6357_CHR_TOP_CON0, &val);
-	if (ret)
-		return IRQ_NONE;
+	if (ret) {
+		dev_err(ct->dev, "failed to read VBUS: %d\n", ret);
+		return;
+	}
 
 	online = val & CHR_TOP_CON0_CHRDET;
 	if (online == ct->online)
-		return IRQ_HANDLED;
+		return;
 
 	if (online) {
 		msleep(PLUG_MS);
@@ -172,12 +178,20 @@ static irqreturn_t mt6357_charger_type_irq(int irq, void *data)
 		/* Pulled out meanwhile? Its interrupt comes again. */
 		ret = regmap_read(ct->regmap, MT6357_CHR_TOP_CON0, &val);
 		if (!ret && !(val & CHR_TOP_CON0_CHRDET))
-			return IRQ_HANDLED;
+			return;
 	}
 
 	WRITE_ONCE(ct->type, type);
 	WRITE_ONCE(ct->online, online);
 	power_supply_changed(ct->psy);
+}
+
+/* The detection takes long, and the thread is that of all PMIC interrupts. */
+static irqreturn_t mt6357_charger_type_irq(int irq, void *data)
+{
+	struct mt6357_charger_type *ct = data;
+
+	queue_work(system_freezable_wq, &ct->work);
 
 	return IRQ_HANDLED;
 }
@@ -278,13 +292,17 @@ static int mt6357_charger_type_probe(struct platform_device *pdev)
 		return dev_err_probe(dev, PTR_ERR(ct->psy),
 				     "failed to register the power supply\n");
 
+	ret = devm_work_autocancel(dev, &ct->work, mt6357_charger_type_work);
+	if (ret)
+		return ret;
+
 	ret = devm_request_threaded_irq(dev, irq, NULL, mt6357_charger_type_irq,
 					IRQF_ONESHOT, "charger-type", ct);
 	if (ret)
 		return ret;
 
 	/* It may be there already. */
-	irq_wake_thread(irq, ct);
+	queue_work(system_freezable_wq, &ct->work);
 
 	return 0;
 }
