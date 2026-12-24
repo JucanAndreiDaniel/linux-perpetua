@@ -71,7 +71,7 @@
 		#size-cells = <2>;
 		ranges;
 
-		bootargs = "rdinit=/init earlycon=mtk8250,0x11002000 console=ttyS0,921600n1 console=tty0 panic=10 clk_ignore_unused regulator_ignore_unused powervr.exp_hw_support=1 mem_sleep_default=s2idle watchdog.stop_on_reboot=0";
+		bootargs = "rdinit=/init earlycon=mtk8250,0x11002000 console=ttyS0,921600n1 console=tty0 panic=10 clk_ignore_unused regulator_ignore_unused powervr.exp_hw_support=1 watchdog.stop_on_reboot=0";
 		stdout-path = "serial0:921600n8";
 
 		/* The bootloader leaves the panel scanning out this buffer. */
@@ -883,6 +883,12 @@
 		touchscreen-size-y = <1600>;
 		wakeup-source;
 	};
+};
+
+&system_sleep {
+	/* LPDDR4X with 3200 MT/s */
+	mediatek,spm-firmware = <1 3200>;
+	status = "okay";
 };
 
 &u2port {
