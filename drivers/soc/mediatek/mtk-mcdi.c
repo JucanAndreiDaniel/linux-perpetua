@@ -20,15 +20,19 @@
 #include <linux/cpumask.h>
 #include <linux/init.h>
 #include <linux/io.h>
+#include <linux/iopoll.h>
 #include <linux/mod_devicetable.h>
 #include <linux/platform_device.h>
 #include <linux/soc/mediatek/mtk_sip_svc.h>
+#include <linux/syscore_ops.h>
 
 #include <asm/smp_plat.h>
 
+#define MCDI_PAUSE		0x18
 #define MCDI_CPUS		0x1c
 #define MCDI_STATE		0x24
 #define MCDI_STATE_WAIT		2
+#define MCDI_PAUSED		0x34
 #define MCDI_READY		0x44
 
 static void __iomem *mcdi_base;
@@ -77,6 +81,43 @@ out:
 	return mcdi_cpu_changed(cpu);
 }
 
+/* The last CPU goes down for the system sleep, not because it is idle. */
+static int mcdi_pause(bool pause)
+{
+	u32 val;
+
+	writel(pause, mcdi_base + MCDI_PAUSE);
+
+	return readl_poll_timeout_atomic(mcdi_base + MCDI_PAUSED, val,
+					 val == pause, 1, 20000);
+}
+
+static int mcdi_suspend(void *data)
+{
+	int ret;
+
+	ret = mcdi_pause(true);
+	if (ret)
+		mcdi_pause(false);
+
+	return ret;
+}
+
+static void mcdi_resume(void *data)
+{
+	if (mcdi_pause(false))
+		pr_err("mtk-mcdi: the firmware does not continue\n");
+}
+
+static const struct syscore_ops mcdi_syscore_ops = {
+	.suspend = mcdi_suspend,
+	.resume = mcdi_resume,
+};
+
+static struct syscore mcdi_syscore = {
+	.ops = &mcdi_syscore_ops,
+};
+
 static int mcdi_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -110,6 +151,8 @@ static int mcdi_probe(struct platform_device *pdev)
 
 	writel(cpumask_bits(cpu_online_mask)[0], base + MCDI_CPUS);
 	writel(1, base + MCDI_READY);
+
+	register_syscore(&mcdi_syscore);
 
 	return 0;
 }
