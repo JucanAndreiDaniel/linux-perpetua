@@ -1033,6 +1033,8 @@
 				resets = <&watchdog MT6765_TOPRGU_CONN_MCU_RST>;
 				/* The power of Wi-Fi */
 				#power-domain-cells = <0>;
+				/* Restarts all radios */
+				#reset-cells = <0>;
 			};
 		};
 
@@ -1549,6 +1551,7 @@
 				reg = <0 0x100000>;
 				interrupts = <GIC_SPI 268 IRQ_TYPE_LEVEL_LOW>;
 				power-domains = <&connectivity>;
+				resets = <&connectivity>;
 				status = "disabled";
 			};
 		};
