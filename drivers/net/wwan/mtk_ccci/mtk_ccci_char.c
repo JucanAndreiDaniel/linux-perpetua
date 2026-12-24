@@ -298,6 +298,7 @@ bool mtk_ccci_char_deliver(struct mtk_ccci *md, u16 rx_ch, struct sk_buff *skb)
 
 		skb_queue_tail(&port->rx_list, skb);
 		wake_up_interruptible(&port->rx_wq);
+		pm_wakeup_event(md->dev, MD_WAKE_MS);
 		return true;
 	}
 

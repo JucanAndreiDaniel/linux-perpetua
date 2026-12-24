@@ -1650,6 +1650,7 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 		goto err_char;
 
 	pm_runtime_enable(dev);
+	device_init_wakeup(dev, true);
 
 	queue_work(md->wq, &md->start_work);
 
@@ -1689,6 +1690,7 @@ static void mtk_ccci_remove(struct platform_device *pdev)
 	}
 	mutex_unlock(&md->state_lock);
 
+	device_init_wakeup(&pdev->dev, false);
 	pm_runtime_disable(&pdev->dev);
 	mtk_ccci_dpmaif_fini(md);
 	mtk_ccci_char_fini(md);
@@ -1697,6 +1699,46 @@ static void mtk_ccci_remove(struct platform_device *pdev)
 	mtk_ccci_unmap_wc(md->nc_ap_vir, md->nc_pages);
 	memunmap(md->tag_vir);
 }
+
+/*
+ * Calls, messages and data must wake the system, and so must a modem that asks
+ * for a file or crashes.
+ */
+static int mtk_ccci_set_wake(struct device *dev, bool on)
+{
+	struct mtk_ccci *md = dev_get_drvdata(dev);
+	const int irqs[] = {
+		md->ccif_irq0, md->ccif_irq1, md->wdt_irq, md->data_irq,
+	};
+	int i, ret;
+
+	if (!device_may_wakeup(dev))
+		return 0;
+
+	for (i = 0; i < ARRAY_SIZE(irqs); i++) {
+		if (!irqs[i])
+			continue;
+		ret = irq_set_irq_wake(irqs[i], on);
+		if (ret)
+			dev_warn(dev, "failed to set up waking by irq %d: %d\n",
+				 irqs[i], ret);
+	}
+
+	return 0;
+}
+
+static int mtk_ccci_suspend(struct device *dev)
+{
+	return mtk_ccci_set_wake(dev, true);
+}
+
+static int mtk_ccci_resume(struct device *dev)
+{
+	return mtk_ccci_set_wake(dev, false);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mtk_ccci_pm_ops, mtk_ccci_suspend,
+				mtk_ccci_resume);
 
 static const struct mtk_ccci_soc mt6877_ccci_soc = {
 	.nc_smem = md6297_nc_template,
@@ -1725,6 +1767,7 @@ static struct platform_driver mtk_ccci_driver = {
 		.name = "mtk-ccci",
 		.of_match_table = mtk_ccci_of_match,
 		.dev_groups = mtk_ccci_groups,
+		.pm = pm_sleep_ptr(&mtk_ccci_pm_ops),
 	},
 };
 module_platform_driver(mtk_ccci_driver);

@@ -13,6 +13,7 @@
 #include <linux/device.h>
 #include <linux/miscdevice.h>
 #include <linux/mutex.h>
+#include <linux/pm_wakeup.h>
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/skbuff.h>
@@ -25,6 +26,9 @@
 #define MTK_SIP_KERNEL_CCCI_CONTROL	0xC2000505
 #define CCCI_SMC_MD_POWER_CONFIG	6
 #define CCCI_SMC_MD_FLIGHT_MODE_SET	7
+
+/* Time for user space to react to what woke the system */
+#define MD_WAKE_MS			1000
 
 #define MD_KERNEL_BOOT_UP		0
 #define MD_CHECK_FLAG			2
@@ -427,6 +431,8 @@ struct mtk_ccci {
 	int wdt_irq;
 	int ccif_irq0;
 	int ccif_irq1;
+	/* Of the data path, if it can wake the system */
+	int data_irq;
 
 	struct clk_bulk_data *clks;
 	int num_clks;
