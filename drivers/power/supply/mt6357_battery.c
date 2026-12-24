@@ -7,17 +7,25 @@
  *
  * With a thermistor and a table of limits, the driver also keeps the charger
  * within what the battery takes at its temperature.
+ *
+ * The voltage of a cold, old or nearly empty battery drops under load, down to
+ * where the PMIC turns the system off. The AUXADC watches for that by itself:
+ * slow the CPUs down until the battery has recovered.
  */
 
 #include <linux/alarmtimer.h>
+#include <linux/bitfield.h>
 #include <linux/cleanup.h>
+#include <linux/cpufreq.h>
 #include <linux/devm-helpers.h>
 #include <linux/iio/consumer.h>
+#include <linux/interrupt.h>
 #include <linux/mfd/mt6357/registers.h>
 #include <linux/mfd/mt6397/core.h>
 #include <linux/mod_devicetable.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/pm_qos.h>
 #include <linux/pm_wakeup.h>
 #include <linux/power_supply.h>
 #include <linux/property.h>
@@ -47,6 +55,18 @@
 /* The table has one row more, without current, on both sides. */
 #define CHARGE_LEVEL_UNSET	-1
 
+#define LBAT_DEBOUNCE_MAX	GENMASK(7, 0)
+#define LBAT_DEBOUNCE_MIN	GENMASK(15, 8)
+#define LBAT_PERIOD_HIGH	GENMASK(3, 0)
+#define LBAT_VOLT		GENMASK(11, 0)
+#define LBAT_ENABLE		(BIT(13) | BIT(12))	/* and its interrupt */
+
+#define LBAT_PERIOD_MS		15
+#define LBAT_RECOVERED_MS	150
+#define LBAT_LOW_MV		3250
+#define LBAT_RECOVERED_MV	3400
+#define LBAT_FULL_SCALE_MV	5400
+
 struct mt6357_battery_limits {
 	s32 from;	/* degrees Celsius */
 	s32 to;
@@ -71,6 +91,13 @@ struct mt6357_battery {
 	struct alarm alarm;
 	int level;
 	int read_errors;
+
+	/* Protects the state of the voltage monitor */
+	struct mutex lbat_lock;
+	struct notifier_block cpufreq_nb;
+	struct freq_qos_request *cpu_max;	/* one for each policy */
+	u32 cpu_khz;
+	bool volt_low;
 };
 
 static int mt6357_battery_read_current(struct mt6357_battery *bat, int *ua)
@@ -243,6 +270,181 @@ static void mt6357_battery_cancel_alarm(void *data)
 	alarm_cancel(data);
 }
 
+static s32 mt6357_battery_cpu_max(struct mt6357_battery *bat)
+{
+	return bat->volt_low ? bat->cpu_khz : FREQ_QOS_MAX_DEFAULT_VALUE;
+}
+
+/* Watch for the one voltage that changes something */
+static int mt6357_battery_watch_volt(struct mt6357_battery *bat, bool on)
+{
+	unsigned int reg = bat->volt_low ? MT6357_AUXADC_LBAT3 : MT6357_AUXADC_LBAT4;
+	unsigned int mv = bat->volt_low ? LBAT_RECOVERED_MV : LBAT_LOW_MV;
+	int ret;
+
+	ret = regmap_clear_bits(bat->regmap, MT6357_AUXADC_LBAT3, LBAT_ENABLE);
+	if (!ret)
+		ret = regmap_clear_bits(bat->regmap, MT6357_AUXADC_LBAT4, LBAT_ENABLE);
+	if (ret || !on)
+		return ret;
+
+	return regmap_update_bits(bat->regmap, reg, LBAT_ENABLE | LBAT_VOLT,
+				  LBAT_ENABLE | (mv << 12) / LBAT_FULL_SCALE_MV);
+}
+
+static irqreturn_t mt6357_battery_volt_irq(struct mt6357_battery *bat, bool low)
+{
+	int cpu;
+
+	guard(mutex)(&bat->lbat_lock);
+
+	if (bat->volt_low == low)
+		return IRQ_HANDLED;
+
+	bat->volt_low = low;
+	for_each_possible_cpu(cpu)
+		if (freq_qos_request_active(&bat->cpu_max[cpu]))
+			freq_qos_update_request(&bat->cpu_max[cpu],
+						mt6357_battery_cpu_max(bat));
+
+	dev_info_ratelimited(bat->dev, "battery voltage %s\n",
+			     low ? "low, slowing down" : "recovered");
+	mt6357_battery_watch_volt(bat, true);
+
+	return IRQ_HANDLED;
+}
+
+static irqreturn_t mt6357_battery_low_irq(int irq, void *data)
+{
+	return mt6357_battery_volt_irq(data, true);
+}
+
+static irqreturn_t mt6357_battery_high_irq(int irq, void *data)
+{
+	return mt6357_battery_volt_irq(data, false);
+}
+
+static int mt6357_battery_add_policy(struct mt6357_battery *bat,
+				     struct cpufreq_policy *policy)
+{
+	struct freq_qos_request *req = &bat->cpu_max[policy->cpu];
+	int ret;
+
+	guard(mutex)(&bat->lbat_lock);
+
+	if (freq_qos_request_active(req))
+		return 0;
+
+	ret = freq_qos_add_request(&policy->constraints, req, FREQ_QOS_MAX,
+				   mt6357_battery_cpu_max(bat));
+
+	return min(ret, 0);
+}
+
+static int mt6357_battery_cpufreq_notify(struct notifier_block *nb,
+					 unsigned long event, void *data)
+{
+	struct mt6357_battery *bat = container_of(nb, struct mt6357_battery,
+						  cpufreq_nb);
+	struct cpufreq_policy *policy = data;
+	int cpu;
+
+	if (event == CPUFREQ_CREATE_POLICY) {
+		if (mt6357_battery_add_policy(bat, policy))
+			dev_warn(bat->dev, "no limit for CPU %u\n", policy->cpu);
+	} else if (event == CPUFREQ_REMOVE_POLICY) {
+		guard(mutex)(&bat->lbat_lock);
+		for_each_cpu(cpu, policy->related_cpus)
+			if (freq_qos_request_active(&bat->cpu_max[cpu]))
+				freq_qos_remove_request(&bat->cpu_max[cpu]);
+	}
+
+	return NOTIFY_OK;
+}
+
+static void mt6357_battery_stop_volt(void *data)
+{
+	struct mt6357_battery *bat = data;
+	int cpu;
+
+	cpufreq_unregister_notifier(&bat->cpufreq_nb, CPUFREQ_POLICY_NOTIFIER);
+
+	guard(mutex)(&bat->lbat_lock);
+	mt6357_battery_watch_volt(bat, false);
+	for_each_possible_cpu(cpu)
+		if (freq_qos_request_active(&bat->cpu_max[cpu]))
+			freq_qos_remove_request(&bat->cpu_max[cpu]);
+}
+
+static int mt6357_battery_init_volt(struct platform_device *pdev,
+				    struct mt6357_battery *bat)
+{
+	struct device *dev = &pdev->dev;
+	int cpu, low, high, ret;
+
+	if (device_property_read_u32(dev, "mediatek,low-voltage-cpu-khz",
+				     &bat->cpu_khz))
+		return 0;
+
+	low = platform_get_irq_byname(pdev, "low");
+	if (low < 0)
+		return low;
+	high = platform_get_irq_byname(pdev, "high");
+	if (high < 0)
+		return high;
+
+	bat->cpu_max = devm_kcalloc(dev, nr_cpu_ids, sizeof(*bat->cpu_max),
+				    GFP_KERNEL);
+	if (!bat->cpu_max)
+		return -ENOMEM;
+
+	ret = mt6357_battery_watch_volt(bat, false);
+	if (!ret)
+		ret = regmap_write(bat->regmap, MT6357_AUXADC_LBAT0,
+				   FIELD_PREP(LBAT_DEBOUNCE_MAX,
+					      LBAT_RECOVERED_MS / LBAT_PERIOD_MS) |
+				   FIELD_PREP(LBAT_DEBOUNCE_MIN, 0));
+	if (!ret)
+		ret = regmap_write(bat->regmap, MT6357_AUXADC_LBAT1, LBAT_PERIOD_MS);
+	if (!ret)
+		ret = regmap_clear_bits(bat->regmap, MT6357_AUXADC_LBAT2,
+					LBAT_PERIOD_HIGH);
+	if (ret)
+		return ret;
+
+	bat->cpufreq_nb.notifier_call = mt6357_battery_cpufreq_notify;
+	ret = cpufreq_register_notifier(&bat->cpufreq_nb, CPUFREQ_POLICY_NOTIFIER);
+	if (ret)
+		return ret;
+	ret = devm_add_action_or_reset(dev, mt6357_battery_stop_volt, bat);
+	if (ret)
+		return ret;
+
+	/* The notifier tells only about new ones. */
+	for_each_online_cpu(cpu) {
+		struct cpufreq_policy *policy __free(put_cpufreq_policy) =
+			cpufreq_cpu_get(cpu);
+
+		if (!policy)
+			continue;
+		ret = mt6357_battery_add_policy(bat, policy);
+		if (ret)
+			return ret;
+	}
+
+	ret = devm_request_threaded_irq(dev, low, NULL, mt6357_battery_low_irq,
+					IRQF_ONESHOT, "battery-low", bat);
+	if (ret)
+		return ret;
+	ret = devm_request_threaded_irq(dev, high, NULL, mt6357_battery_high_irq,
+					IRQF_ONESHOT, "battery-recovered", bat);
+	if (ret)
+		return ret;
+
+	guard(mutex)(&bat->lbat_lock);
+	return mt6357_battery_watch_volt(bat, true);
+}
+
 static const enum power_supply_property mt6357_battery_properties[] = {
 	POWER_SUPPLY_PROP_STATUS,
 	POWER_SUPPLY_PROP_VOLTAGE_NOW,
@@ -395,6 +597,10 @@ static int mt6357_battery_probe(struct platform_device *pdev)
 	if (ret)
 		return ret;
 
+	ret = devm_mutex_init(dev, &bat->lbat_lock);
+	if (ret)
+		return ret;
+
 	platform_set_drvdata(pdev, bat);
 
 	alarm_init(&bat->alarm, ALARM_BOOTTIME, mt6357_battery_alarm);
@@ -417,6 +623,10 @@ static int mt6357_battery_probe(struct platform_device *pdev)
 	ret = adc_battery_helper_init(&bat->helper, psy, mt6357_battery_read, NULL);
 	if (ret)
 		return ret;
+
+	ret = mt6357_battery_init_volt(pdev, bat);
+	if (ret)
+		return dev_err_probe(dev, ret, "failed to watch the voltage\n");
 
 	if (!bat->num_limits)
 		return 0;
@@ -458,10 +668,41 @@ static void mt6357_battery_complete(struct device *dev)
 	mod_delayed_work(system_power_efficient_wq, &bat->charge_work, 0);
 }
 
+/* A sleeping system takes little, and measuring takes some of it. */
+static int mt6357_battery_suspend(struct device *dev)
+{
+	struct mt6357_battery *bat = dev_get_drvdata(dev);
+	int ret;
+
+	if (bat->cpu_khz) {
+		guard(mutex)(&bat->lbat_lock);
+		ret = mt6357_battery_watch_volt(bat, false);
+		if (ret)
+			return ret;
+	}
+
+	return adc_battery_helper_suspend(dev);
+}
+
+static int mt6357_battery_resume(struct device *dev)
+{
+	struct mt6357_battery *bat = dev_get_drvdata(dev);
+	int ret;
+
+	if (bat->cpu_khz) {
+		guard(mutex)(&bat->lbat_lock);
+		ret = mt6357_battery_watch_volt(bat, true);
+		if (ret)
+			dev_err(dev, "failed to watch the voltage: %d\n", ret);
+	}
+
+	return adc_battery_helper_resume(dev);
+}
+
 static const struct dev_pm_ops mt6357_battery_pm_ops = {
 	.prepare = pm_sleep_ptr(mt6357_battery_prepare),
 	.complete = pm_sleep_ptr(mt6357_battery_complete),
-	SYSTEM_SLEEP_PM_OPS(adc_battery_helper_suspend, adc_battery_helper_resume)
+	SYSTEM_SLEEP_PM_OPS(mt6357_battery_suspend, mt6357_battery_resume)
 };
 
 static const struct of_device_id mt6357_battery_of_match[] = {
