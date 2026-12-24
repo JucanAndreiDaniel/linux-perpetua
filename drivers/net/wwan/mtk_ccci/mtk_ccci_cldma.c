@@ -278,6 +278,7 @@ static void cldma_rx_packet(struct mtk_ccci_cldma *cldma, struct sk_buff *skb)
 	ndev->stats.rx_packets++;
 	ndev->stats.rx_bytes += skb->len;
 	napi_gro_receive(&cldma->napi, skb);
+	pm_wakeup_event(cldma->dev, MD_WAKE_MS);
 	return;
 
 drop:
@@ -628,6 +629,7 @@ int mtk_ccci_cldma_init(struct mtk_ccci *md)
 		return ret;
 
 	md->cldma = cldma;
+	md->data_irq = cldma->irq;
 
 	return 0;
 }
