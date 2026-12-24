@@ -27,6 +27,7 @@
 #include <linux/regmap.h>
 #include <linux/regulator/consumer.h>
 #include <linux/reset.h>
+#include <linux/reset-controller.h>
 #include <linux/serdev.h>
 #include <linux/skbuff.h>
 #include <linux/unaligned.h>
@@ -88,6 +89,10 @@
 #define WMT_PATCH_ADDR_MASK	0xffffff00
 #define WMT_PDA_HEADER		12
 
+/* A restart takes the radios away for seconds. */
+#define RESTART_INTERVAL	(60 * HZ)
+#define RESTART_FORGET		(3600 * HZ)
+
 struct btmt6765 {
 	struct serdev_device *serdev;
 	struct device *dev;
@@ -106,9 +111,19 @@ struct btmt6765 {
 	/* Bluetooth and Wi-Fi share the processor. */
 	struct mutex power_lock;
 	unsigned int users;
+	bool up;
 	struct generic_pm_domain wifi_pd;
+	struct device *wifi;
+
+	/* The way back when the processor or a part of its firmware hangs */
+	struct reset_controller_dev rcdev;
+	struct delayed_work restart_work;
+	unsigned long restart_time;
+	unsigned int restarts;
+	bool bt_on;
 
 	struct gnss_device *gnss;
+	bool gnss_registered;
 	struct regulator *lna;
 	/* Protects gnss_open, for the receive path */
 	spinlock_t gnss_lock;
@@ -178,6 +193,10 @@ static void btmt6765_tx_work(struct work_struct *work)
 	guard(mutex)(&bdev->tx_lock);
 
 	while ((skb = skb_dequeue(&bdev->txq))) {
+		if (!bdev->up) {
+			kfree_skb(skb);
+			continue;
+		}
 		ret = btmt6765_stp_send(bdev, STP_TYPE_BT, skb->data, skb->len);
 		if (ret)
 			bt_dev_err(hdev, "failed to send a packet: %d", ret);
@@ -473,16 +492,9 @@ static int btmt6765_start(struct btmt6765 *bdev)
 	return WMT(bdev, "calibration", 0x01, 0x14, 0x01, 0x00, 0x01);
 }
 
-static int btmt6765_get(struct btmt6765 *bdev)
+static int btmt6765_up(struct btmt6765 *bdev)
 {
 	int ret;
-
-	guard(mutex)(&bdev->power_lock);
-
-	if (bdev->users) {
-		bdev->users++;
-		return 0;
-	}
 
 	ret = btmt6765_power_on(bdev);
 	if (ret)
@@ -502,7 +514,7 @@ static int btmt6765_get(struct btmt6765 *bdev)
 	if (ret)
 		goto err_close;
 
-	bdev->users = 1;
+	bdev->up = true;
 
 	return 0;
 
@@ -513,17 +525,74 @@ err_power:
 	return ret;
 }
 
-static void btmt6765_put(struct btmt6765 *bdev)
+static void btmt6765_down(struct btmt6765 *bdev)
 {
-	guard(mutex)(&bdev->power_lock);
-
-	if (--bdev->users)
+	if (!bdev->up)
 		return;
 
+	scoped_guard(mutex, &bdev->tx_lock)
+		bdev->up = false;
 	serdev_device_close(bdev->serdev);
 	btmt6765_power_off(bdev);
 	kfree_skb(bdev->rx_skb);
 	bdev->rx_skb = NULL;
+}
+
+static int btmt6765_get(struct btmt6765 *bdev)
+{
+	int ret;
+
+	guard(mutex)(&bdev->power_lock);
+
+	if (!bdev->up) {
+		ret = btmt6765_up(bdev);
+		if (ret)
+			return ret;
+	}
+	bdev->users++;
+
+	return 0;
+}
+
+static void btmt6765_put(struct btmt6765 *bdev)
+{
+	guard(mutex)(&bdev->power_lock);
+
+	if (!--bdev->users)
+		btmt6765_down(bdev);
+}
+
+static void btmt6765_restart(struct btmt6765 *bdev)
+{
+	unsigned long next = bdev->restart_time +
+			     bdev->restarts * RESTART_INTERVAL;
+	unsigned long delay = 0;
+
+	/* Wait longer each time if it doesn't help. */
+	if (bdev->restarts && time_before(jiffies, next))
+		delay = next - jiffies;
+
+	queue_delayed_work(system_freezable_wq, &bdev->restart_work, delay);
+}
+
+static int btmt6765_wifi_attach(struct generic_pm_domain *pd,
+				struct device *dev)
+{
+	struct btmt6765 *bdev = container_of(pd, struct btmt6765, wifi_pd);
+
+	guard(mutex)(&bdev->power_lock);
+	bdev->wifi = dev;
+
+	return 0;
+}
+
+static void btmt6765_wifi_detach(struct generic_pm_domain *pd,
+				 struct device *dev)
+{
+	struct btmt6765 *bdev = container_of(pd, struct btmt6765, wifi_pd);
+
+	guard(mutex)(&bdev->power_lock);
+	bdev->wifi = NULL;
 }
 
 static int btmt6765_wifi_on(struct generic_pm_domain *pd)
@@ -595,6 +664,9 @@ static int btmt6765_gnss_write(struct gnss_device *gdev,
 
 	guard(mutex)(&bdev->tx_lock);
 
+	if (!bdev->up)
+		return -EIO;
+
 	ret = btmt6765_stp_send(bdev, STP_TYPE_GNSS, buf, count);
 
 	return ret ?: count;
@@ -632,13 +704,19 @@ static int btmt6765_flush(struct hci_dev *hdev)
 static int btmt6765_setup(struct hci_dev *hdev)
 {
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
+	int ret;
 
-	return WMT(bdev, "Bluetooth on", 0x01, 0x06, 0x02, 0x00, 0x00, 0x01);
+	ret = WMT(bdev, "Bluetooth on", 0x01, 0x06, 0x02, 0x00, 0x00, 0x01);
+	WRITE_ONCE(bdev->bt_on, !ret);
+
+	return ret;
 }
 
 static int btmt6765_shutdown(struct hci_dev *hdev)
 {
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
+
+	WRITE_ONCE(bdev->bt_on, false);
 
 	return WMT(bdev, "Bluetooth off", 0x01, 0x06, 0x02, 0x00, 0x00, 0x00);
 }
@@ -663,6 +741,116 @@ static int btmt6765_send(struct hci_dev *hdev, struct sk_buff *skb)
 	skb_queue_tail(&bdev->txq, skb);
 	schedule_work(&bdev->tx_work);
 
+	return 0;
+}
+
+/* The core calls it when a command got no answer. */
+static void btmt6765_hci_reset(struct hci_dev *hdev)
+{
+	struct btmt6765 *bdev = hci_get_drvdata(hdev);
+
+	if (READ_ONCE(bdev->bt_on))
+		btmt6765_restart(bdev);
+}
+
+static int btmt6765_gnss_register(struct btmt6765 *bdev)
+{
+	int ret;
+
+	bdev->gnss = gnss_allocate_device(bdev->dev);
+	if (!bdev->gnss)
+		return -ENOMEM;
+
+	bdev->gnss->type = GNSS_TYPE_MTK;
+	bdev->gnss->ops = &btmt6765_gnss_ops;
+	gnss_set_drvdata(bdev->gnss, bdev);
+	ret = gnss_register_device(bdev->gnss);
+	if (ret)
+		gnss_put_device(bdev->gnss);
+	bdev->gnss_registered = !ret;
+
+	return ret;
+}
+
+static void btmt6765_gnss_unregister(struct btmt6765 *bdev)
+{
+	if (!bdev->gnss_registered)
+		return;
+
+	gnss_deregister_device(bdev->gnss);
+	gnss_put_device(bdev->gnss);
+	bdev->gnss_registered = false;
+}
+
+/*
+ * All radios depend on one processor, and only a power cycle brings it back
+ * for sure. Wi-Fi uses its registers and must be gone before.
+ */
+static void btmt6765_restart_work(struct work_struct *work)
+{
+	struct btmt6765 *bdev = container_of(to_delayed_work(work),
+					     struct btmt6765, restart_work);
+	bool had_gnss = bdev->gnss_open;
+	struct device *wifi;
+	bool had_bt;
+	int ret = 0;
+
+	if (time_after(jiffies, bdev->restart_time + RESTART_FORGET))
+		bdev->restarts = 0;
+	bdev->restarts++;
+	bdev->restart_time = jiffies;
+	dev_warn(bdev->dev, "restarting all radios\n");
+
+	scoped_guard(mutex, &bdev->power_lock)
+		wifi = get_device(bdev->wifi);
+	if (wifi)
+		device_release_driver(wifi);
+
+	had_bt = xchg(&bdev->bt_on, false);
+
+	scoped_guard(mutex, &bdev->power_lock) {
+		btmt6765_down(bdev);
+		if (bdev->users)
+			ret = btmt6765_up(bdev);
+	}
+	if (ret)
+		dev_err(bdev->dev, "restart failed: %d\n", ret);
+
+	/* User space loads the firmware of the GNSS core after an open. */
+	if (had_gnss) {
+		btmt6765_gnss_unregister(bdev);
+		ret = btmt6765_gnss_register(bdev);
+		if (ret)
+			dev_err(bdev->dev, "no GNSS after restart: %d\n", ret);
+	}
+
+	if (had_bt)
+		hci_reset_dev(bdev->hdev);
+
+	if (wifi) {
+		ret = device_attach(wifi);
+		if (ret < 0)
+			dev_err(bdev->dev, "no Wi-Fi after restart: %d\n", ret);
+		put_device(wifi);
+	}
+}
+
+/* Wi-Fi asks for it from places that must not wait for their own removal. */
+static int btmt6765_rcdev_reset(struct reset_controller_dev *rcdev,
+				unsigned long id)
+{
+	btmt6765_restart(container_of(rcdev, struct btmt6765, rcdev));
+
+	return 0;
+}
+
+static const struct reset_control_ops btmt6765_reset_ops = {
+	.reset = btmt6765_rcdev_reset,
+};
+
+static int btmt6765_rcdev_xlate(struct reset_controller_dev *rcdev,
+				const struct of_phandle_args *args)
+{
 	return 0;
 }
 
@@ -753,6 +941,7 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	if (ret)
 		return ret;
 	INIT_WORK(&bdev->tx_work, btmt6765_tx_work);
+	INIT_DELAYED_WORK(&bdev->restart_work, btmt6765_restart_work);
 	skb_queue_head_init(&bdev->txq);
 	init_completion(&bdev->evt_done);
 	spin_lock_init(&bdev->gnss_lock);
@@ -776,6 +965,7 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	hdev->setup = btmt6765_setup;
 	hdev->shutdown = btmt6765_shutdown;
 	hdev->send = btmt6765_send;
+	hdev->reset = btmt6765_hci_reset;
 	hdev->set_bdaddr = btmtk_set_bdaddr;
 	SET_HCIDEV_DEV(hdev, dev);
 	hci_set_quirk(hdev, HCI_QUIRK_NON_PERSISTENT_SETUP);
@@ -791,6 +981,8 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	}
 
 	bdev->wifi_pd.name = "mt6765-wifi";
+	bdev->wifi_pd.attach_dev = btmt6765_wifi_attach;
+	bdev->wifi_pd.detach_dev = btmt6765_wifi_detach;
 	bdev->wifi_pd.power_on = btmt6765_wifi_on;
 	bdev->wifi_pd.power_off = btmt6765_wifi_off;
 	bdev->wifi_pd.flags = GENPD_FLAG_ACTIVE_WAKEUP;
@@ -798,29 +990,29 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	if (ret)
 		goto err_hdev;
 
-	ret = of_genpd_add_provider_simple(dev->of_node, &bdev->wifi_pd);
+	ret = btmt6765_gnss_register(bdev);
 	if (ret)
 		goto err_genpd;
 
-	bdev->gnss = gnss_allocate_device(dev);
-	if (!bdev->gnss) {
-		ret = -ENOMEM;
-		goto err_provider;
-	}
+	bdev->rcdev.owner = THIS_MODULE;
+	bdev->rcdev.dev = dev;
+	bdev->rcdev.of_node = dev->of_node;
+	bdev->rcdev.ops = &btmt6765_reset_ops;
+	bdev->rcdev.of_xlate = btmt6765_rcdev_xlate;
+	bdev->rcdev.nr_resets = 1;
+	ret = devm_reset_controller_register(dev, &bdev->rcdev);
+	if (ret)
+		goto err_gnss;
 
-	bdev->gnss->type = GNSS_TYPE_MTK;
-	bdev->gnss->ops = &btmt6765_gnss_ops;
-	gnss_set_drvdata(bdev->gnss, bdev);
-	ret = gnss_register_device(bdev->gnss);
+	/* Wi-Fi can start from here on. */
+	ret = of_genpd_add_provider_simple(dev->of_node, &bdev->wifi_pd);
 	if (ret)
 		goto err_gnss;
 
 	return 0;
 
 err_gnss:
-	gnss_put_device(bdev->gnss);
-err_provider:
-	of_genpd_del_provider(dev->of_node);
+	btmt6765_gnss_unregister(bdev);
 err_genpd:
 	pm_genpd_remove(&bdev->wifi_pd);
 err_hdev:
@@ -833,8 +1025,8 @@ static void btmt6765_remove(struct serdev_device *serdev)
 {
 	struct btmt6765 *bdev = serdev_device_get_drvdata(serdev);
 
-	gnss_deregister_device(bdev->gnss);
-	gnss_put_device(bdev->gnss);
+	disable_delayed_work_sync(&bdev->restart_work);
+	btmt6765_gnss_unregister(bdev);
 	of_genpd_del_provider(serdev->dev.of_node);
 	pm_genpd_remove(&bdev->wifi_pd);
 	hci_unregister_dev(bdev->hdev);
