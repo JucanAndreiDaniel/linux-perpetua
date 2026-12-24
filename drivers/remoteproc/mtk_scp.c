@@ -18,7 +18,9 @@
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/mtk_scp.h>
 #include <linux/rpmsg/mtk_rpmsg.h>
+#include <linux/sizes.h>
 #include <linux/string.h>
+#include <linux/unaligned.h>
 
 #include "mtk_common.h"
 #include "remoteproc_internal.h"
@@ -111,6 +113,52 @@ static void scp_preloaded_ready_handler(void *data, unsigned int len, void *priv
 
 	scp->run.signaled = true;
 	wake_up_interruptible(&scp->run.wq);
+}
+
+/*
+ * This firmware asks for a buffer for its log, and never sleeps without one.
+ * When the buffer is full it drops what follows. Its code has a place already,
+ * so the log is all the memory region is for.
+ */
+#define SCP_IPI_PRELOADED_LOG	4
+#define SCP_LOG_KEY		0x504c5402
+
+struct scp_log {
+	__le32 key;
+	__le32 size;
+	__le32 enable;
+	__le32 positions_offset;
+	__le32 data_offset;
+	__le32 data_size;
+	__le32 read;
+	__le32 write;
+	u8 data[];
+};
+
+static void scp_preloaded_log_handler(void *data, unsigned int len, void *priv)
+{
+	struct mtk_scp *scp = priv;
+	size_t size = scp->data->scp_sizes->max_dram_size;
+	struct scp_log *log = scp->cpu_addr;
+	u32 offset;
+
+	if (len < sizeof(__le32) || !log)
+		return;
+
+	/* Where in the SRAM it waits for the address */
+	offset = get_unaligned_le32(data);
+	if (!IS_ALIGNED(offset, sizeof(u32)) || offset > scp->sram_size - sizeof(u32))
+		return;
+
+	log->key = cpu_to_le32(SCP_LOG_KEY);
+	log->size = cpu_to_le32(offsetof(struct scp_log, read));
+	log->enable = 0;
+	log->positions_offset = cpu_to_le32(offsetof(struct scp_log, read));
+	log->data_offset = cpu_to_le32(offsetof(struct scp_log, data));
+	log->data_size = cpu_to_le32(size - offsetof(struct scp_log, data));
+	log->read = 0;
+	log->write = 0;
+	writel(scp->dma_addr, scp->sram_base + offset);
 }
 
 static void scp_ipi_handler(struct mtk_scp *scp)
@@ -1293,6 +1341,11 @@ static struct mtk_scp *scp_rproc_init(struct platform_device *pdev,
 		if (ret)
 			goto release_dev_mem;
 
+		ret = scp_ipi_register(scp, SCP_IPI_PRELOADED_LOG,
+				       scp_preloaded_log_handler, scp);
+		if (ret)
+			goto release_dev_mem;
+
 		rproc->state = RPROC_DETACHED;
 		rproc_set_feature(rproc, RPROC_FEAT_ATTACH_ON_RECOVERY);
 	}
@@ -1534,7 +1587,7 @@ static const struct mtk_scp_sizes_data default_scp_sizes = {
 };
 
 static const struct mtk_scp_sizes_data mt6765_scp_sizes = {
-	.max_dram_size = 0x500000,
+	.max_dram_size = SZ_64K,
 	.ipi_share_buffer_size = 272,
 	.ipi_data_offset = 16,
 };
