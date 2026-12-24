@@ -1225,6 +1225,12 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 
 	case CHANGED_VBUS:
 		bq256xx_extcon_update(bq, state.online);
+		/* The chip has set its own limit for the input that just came. */
+		if (state.online) {
+			ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
+			if (ret)
+				dev_err(bq->dev, "failed to limit the input: %d\n", ret);
+		}
 		fallthrough;
 	case CHANGED_OTHER:
 		mutex_lock(&bq->lock);
