@@ -70,6 +70,11 @@ properties:
     $ref: /schemas/power/supply/mediatek,mt6357-battery.yaml#
     unevaluatedProperties: false
 
+  charger-type:
+    type: object
+    $ref: /schemas/power/supply/mediatek,mt6357-charger-type.yaml#
+    unevaluatedProperties: false
+
   regulators:
     type: object
     $ref: /schemas/regulator/mediatek,mt6357-regulator.yaml
