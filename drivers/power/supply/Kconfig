@@ -974,6 +974,7 @@ config CHARGER_BQ25630
 config CHARGER_BQ256XX
 	tristate "TI BQ256XX battery charger driver"
 	depends on I2C
+	depends on REGULATOR
 	depends on GPIOLIB || COMPILE_TEST
 	depends on EXTCON || !EXTCON
 	select REGMAP_I2C
