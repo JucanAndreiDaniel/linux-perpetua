@@ -63,16 +63,28 @@
 
 #define RTC_PDN1               0x002c
 #define RTC_PDN1_FAC_RESET     BIT(4)
+#define RTC_PDN1_PWRON_TIME    BIT(7)
 #define RTC_PDN1_FAST_BOOT     BIT(13)
 
 #define RTC_PDN2               0x002e
+#define RTC_PDN2_PWRON_MTH     GENMASK(3, 0)
 #define RTC_PDN2_PWRON_ALARM   BIT(4)
+#define RTC_PDN2_PWRON_YEA     GENMASK(14, 8)
+
+#define RTC_SPAR0              0x0030
+#define RTC_SPAR0_PWRON_SEC    GENMASK(5, 0)
+
+#define RTC_SPAR1              0x0032
+#define RTC_SPAR1_PWRON_MIN    GENMASK(5, 0)
+#define RTC_SPAR1_PWRON_HOU    GENMASK(10, 6)
+#define RTC_SPAR1_PWRON_DOM    GENMASK(15, 11)
 
 #define MTK_RTC_POLL_DELAY_US  10
 #define MTK_RTC_POLL_TIMEOUT   (jiffies_to_usecs(HZ))
 
 struct mtk_rtc_data {
 	u32                     wrtgr;
+	bool                    pwron_alarm;
 };
 
 struct mt6397_rtc {

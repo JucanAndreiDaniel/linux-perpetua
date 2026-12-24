@@ -4,6 +4,8 @@
 * Author: Tianping.Fang <tianping.fang@mediatek.com>
 */
 
+#include <linux/bitfield.h>
+#include <linux/cleanup.h>
 #include <linux/err.h>
 #include <linux/interrupt.h>
 #include <linux/mfd/mt6397/core.h>
@@ -254,12 +256,65 @@ static const struct rtc_class_ops mtk_rtc_ops = {
 	.set_alarm  = mtk_rtc_set_alarm,
 };
 
+/*
+ * An alarm powers the device on, but the bootloader turns it off again unless
+ * it finds the same time in the registers the PMIC keeps for software.
+ */
+static void mtk_rtc_set_pwron_alarm(struct mt6397_rtc *rtc)
+{
+	u32 base = rtc->addr_base, irqen;
+	u16 data[RTC_OFFSET_COUNT];
+	int ret;
+
+	guard(mutex)(&rtc->lock);
+
+	ret = regmap_read(rtc->regmap, base + RTC_IRQ_EN, &irqen);
+	if (ret)
+		return;
+
+	if (!(irqen & RTC_IRQ_EN_AL)) {
+		regmap_clear_bits(rtc->regmap, base + RTC_PDN1, RTC_PDN1_PWRON_TIME);
+		mtk_rtc_write_trigger(rtc);
+		return;
+	}
+
+	ret = regmap_bulk_read(rtc->regmap, base + RTC_AL_SEC, data,
+			       RTC_OFFSET_COUNT);
+	if (!ret)
+		ret = regmap_update_bits(rtc->regmap, base + RTC_SPAR0,
+					 RTC_SPAR0_PWRON_SEC,
+					 data[RTC_OFFSET_SEC] & RTC_AL_SEC_MASK);
+	if (!ret)
+		ret = regmap_write(rtc->regmap, base + RTC_SPAR1,
+				   FIELD_PREP(RTC_SPAR1_PWRON_MIN,
+					      data[RTC_OFFSET_MIN] & RTC_AL_MIN_MASK) |
+				   FIELD_PREP(RTC_SPAR1_PWRON_HOU,
+					      data[RTC_OFFSET_HOUR] & RTC_AL_HOU_MASK) |
+				   FIELD_PREP(RTC_SPAR1_PWRON_DOM,
+					      data[RTC_OFFSET_DOM] & RTC_AL_DOM_MASK));
+	if (!ret)
+		ret = regmap_update_bits(rtc->regmap, base + RTC_PDN2,
+					 RTC_PDN2_PWRON_MTH | RTC_PDN2_PWRON_YEA,
+					 FIELD_PREP(RTC_PDN2_PWRON_MTH,
+						    data[RTC_OFFSET_MTH] & RTC_AL_MTH_MASK) |
+					 FIELD_PREP(RTC_PDN2_PWRON_YEA,
+						    data[RTC_OFFSET_YEAR] & RTC_AL_YEA_MASK));
+	if (!ret)
+		ret = regmap_set_bits(rtc->regmap, base + RTC_PDN1,
+				      RTC_PDN1_PWRON_TIME);
+	if (!ret)
+		mtk_rtc_write_trigger(rtc);
+}
+
 static int mtk_rtc_reboot_notifier(struct notifier_block *nb,
 				   unsigned long action, void *data)
 {
 	struct mt6397_rtc *rtc = container_of(nb, struct mt6397_rtc, reboot_nb);
 	const char *cmd = data;
 	u32 bit;
+
+	if (action == SYS_POWER_OFF && rtc->data->pwron_alarm)
+		mtk_rtc_set_pwron_alarm(rtc);
 
 	if (action != SYS_RESTART || !cmd)
 		return NOTIFY_DONE;
@@ -374,6 +429,11 @@ static int mt6397_rtc_resume(struct device *dev)
 static SIMPLE_DEV_PM_OPS(mt6397_pm_ops, mt6397_rtc_suspend,
 			mt6397_rtc_resume);
 
+static const struct mtk_rtc_data mt6357_rtc_data = {
+	.wrtgr = RTC_WRTGR_MT6358,
+	.pwron_alarm = true,
+};
+
 static const struct mtk_rtc_data mt6358_rtc_data = {
 	.wrtgr = RTC_WRTGR_MT6358,
 };
@@ -384,7 +444,7 @@ static const struct mtk_rtc_data mt6397_rtc_data = {
 
 static const struct of_device_id mt6397_rtc_of_match[] = {
 	{ .compatible = "mediatek,mt6323-rtc", .data = &mt6397_rtc_data },
-	{ .compatible = "mediatek,mt6357-rtc", .data = &mt6358_rtc_data },
+	{ .compatible = "mediatek,mt6357-rtc", .data = &mt6357_rtc_data },
 	{ .compatible = "mediatek,mt6358-rtc", .data = &mt6358_rtc_data },
 	{ .compatible = "mediatek,mt6397-rtc", .data = &mt6397_rtc_data },
 	{ }
