@@ -54,6 +54,17 @@ struct pvr_job {
 	 */
 	struct pvr_job *paired_job;
 
+	/**
+	 * @prev_frag_scheduled: Scheduled fence of the fragment job before
+	 * @paired_job.
+	 *
+	 * Set for geometry jobs with a paired job: those submit to the fragment
+	 * queue, and have to do that in order. This is not a dependency in
+	 * &drm_sched_job.dependencies, because the FW would wait there until the
+	 * other job is done.
+	 */
+	struct dma_fence *prev_frag_scheduled;
+
 	/** @cccb_fence: Fence used to wait for CCCB space. */
 	struct dma_fence *cccb_fence;
 

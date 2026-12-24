@@ -646,7 +646,6 @@ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
 		struct pvr_job *geom_job = job_data[i].job;
 		struct pvr_job *frag_job = job_data[i + 1].job;
 		struct pvr_queue *frag_queue;
-		struct dma_fence *f;
 
 		if (!can_combine_jobs(job_data[i].job, job_data[i + 1].job))
 			continue;
@@ -657,16 +656,9 @@ pvr_jobs_link_geom_frag(struct pvr_job_data *job_data, u32 *job_count)
 		 */
 		frag_queue = pvr_context_get_queue_for_job(frag_job->ctx,
 							   frag_job->type);
-		f = get_last_queued_job_scheduled_fence(frag_queue, job_data,
-							i);
-		if (f) {
-			int err = drm_sched_job_add_dependency(&geom_job->base,
-							       f);
-			if (err) {
-				*job_count = i;
-				return err;
-			}
-		}
+		geom_job->prev_frag_scheduled =
+			get_last_queued_job_scheduled_fence(frag_queue, job_data,
+							    i);
 
 		/* The KCCB slot will be reserved by the geometry job, so we can
 		 * drop the KCCB fence on the fragment job.
