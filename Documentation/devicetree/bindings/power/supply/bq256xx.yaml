@@ -74,6 +74,12 @@ properties:
       VBUS coming and going, which the STAT pin does not when the battery is
       full.
 
+  usb-otg-vbus:
+    $ref: /schemas/regulator/regulator.yaml#
+    description: The converter in reverse, for VBUS when the board is the host
+    type: object
+    unevaluatedProperties: false
+
   ti,no-thermistor:
     type: boolean
     description: Indicates that no thermistor is connected to the TS pin
