@@ -37,6 +37,8 @@
 #define TEMP_MONCTL0		0x000
 #define TEMP_MONCTL1		0x004
 #define TEMP_MONCTL2		0x008
+#define TEMP_MONINT		0x00c
+#define TEMP_MONINT_PROT_HOT	BIT(31)
 #define TEMP_MONIDET0		0x014
 #define TEMP_MONIDET1		0x018
 #define TEMP_MSRCTL0		0x038
@@ -63,6 +65,10 @@
 #define TEMP_MSR1		0x094
 #define TEMP_MSR2		0x098
 #define TEMP_MSR3		0x0B8
+
+#define TEMP_PROTCTL		0x0c0
+#define TEMP_PROTCTL_PNP0	(2 << 16)
+#define TEMP_PROTTC		0x0cc
 
 #define TEMP_SPARE0		0x0f0
 
@@ -325,6 +331,8 @@ struct mtk_thermal_data {
 	u32 apmixed_buffer_ctl_reg;
 	u32 apmixed_buffer_ctl_mask;
 	u32 apmixed_buffer_ctl_set;
+	/* The controller resets the SoC at this temperature, 0: never */
+	int reset_mcelsius;
 };
 
 struct mtk_thermal {
@@ -692,6 +700,7 @@ static const struct mtk_thermal_data mt6765_thermal_data = {
 	.apmixed_buffer_ctl_reg = APMIXED_SYS_TS_CON0,
 	.apmixed_buffer_ctl_mask = (u32) ~GENMASK(29, 28),
 	.apmixed_buffer_ctl_set = 0,
+	.reset_mcelsius = 117000,
 };
 
 /*
@@ -748,6 +757,18 @@ static int raw_to_mcelsius_v1(struct mtk_thermal *mt, int sensno, s32 raw)
 	tmp >>= 3;
 
 	return mt->degc_cali * 500 - tmp;
+}
+
+static s32 mcelsius_to_raw_v1(struct mtk_thermal *mt, int sensno, int mcelsius)
+{
+	s32 tmp;
+
+	tmp = 203450520 << 3;
+	tmp /= mt->conf->cali_val + mt->o_slope;
+	tmp /= 10000 + mt->adc_ge;
+
+	return mt->vts[sensno] + 3350 +
+	       ((mt->degc_cali * 500 - mcelsius) << 3) / tmp;
 }
 
 static int raw_to_mcelsius_v2(struct mtk_thermal *mt, int sensno, s32 raw)
@@ -896,6 +917,31 @@ static const struct thermal_zone_device_ops mtk_thermal_ops = {
 	.get_temp = mtk_read_temp,
 };
 
+/*
+ * The software may hang before the SoC gets too hot. Each controller watches
+ * its first sensor and tells the watchdog, which resets the SoC.
+ */
+static void mtk_thermal_init_reset(struct mtk_thermal *mt, int num,
+				   void __iomem *controller_base)
+{
+	const struct mtk_thermal_data *conf = mt->conf;
+	const struct thermal_bank_cfg *bank = &conf->bank_data[num];
+	int i;
+
+	for (i = 0; i < bank->num_sensors; i++)
+		if (mt->thermal_base + conf->adcpnp[i] ==
+		    controller_base + TEMP_ADCPNP0)
+			break;
+	if (i == bank->num_sensors)
+		return;
+
+	writel(0, controller_base + TEMP_MONINT);
+	writel(TEMP_PROTCTL_PNP0, controller_base + TEMP_PROTCTL);
+	writel(mcelsius_to_raw_v1(mt, bank->sensors[i], conf->reset_mcelsius),
+	       controller_base + TEMP_PROTTC);
+	writel(TEMP_MONINT_PROT_HOT, controller_base + TEMP_MONINT);
+}
+
 static void mtk_thermal_init_bank(struct mtk_thermal *mt, int num,
 				  u32 apmixed_phys_base, u32 auxadc_phys_base,
 				  int ctrl_id)
@@ -1001,6 +1047,9 @@ static void mtk_thermal_init_bank(struct mtk_thermal *mt, int num,
 	writel(TEMP_ADCWRITECTRL_ADC_PNP_WRITE |
 	       TEMP_ADCWRITECTRL_ADC_MUX_WRITE,
 	       controller_base + TEMP_ADCWRITECTRL);
+
+	if (conf->reset_mcelsius)
+		mtk_thermal_init_reset(mt, num, controller_base);
 
 	mtk_thermal_put_bank(bank);
 }
