@@ -15,6 +15,7 @@
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
 #include <linux/pm_wakeup.h>
+#include <linux/reset.h>
 #include "mt7615.h"
 #include "regs.h"
 
@@ -57,6 +58,10 @@ int mt6765_wmac_init(struct mt7615_dev *dev)
 	if (IS_ERR(dev->emi))
 		return PTR_ERR(dev->emi);
 	dev->emi_size = rmem->size;
+
+	dev->reset = devm_reset_control_get_optional_exclusive(mdev, NULL);
+	if (IS_ERR(dev->reset))
+		return PTR_ERR(dev->reset);
 
 	return mt6765_wmac_reset_dma(dev);
 }

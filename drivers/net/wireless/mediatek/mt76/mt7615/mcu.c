@@ -6,6 +6,7 @@
  */
 
 #include <linux/firmware.h>
+#include <linux/reset.h>
 #include "mt7615.h"
 #include "mcu.h"
 #include "mac.h"
@@ -134,6 +135,19 @@ void mt7615_mcu_fill_msg(struct mt7615_dev *dev, struct sk_buff *skb,
 }
 EXPORT_SYMBOL_GPL(mt7615_mcu_fill_msg);
 
+/*
+ * No command is going to work again. Let all of them fail at once: callers hold
+ * the RTNL, and with a timeout for each the whole system waits.
+ */
+static void mt7615_mcu_dead(struct mt7615_dev *dev)
+{
+	if (test_and_set_bit(MT76_MCU_RESET, &dev->mphy.state))
+		return;
+
+	wake_up(&dev->mt76.mcu.wait);
+	reset_control_reset(dev->reset);
+}
+
 int mt7615_mcu_parse_response(struct mt76_dev *mdev, int cmd,
 			      struct sk_buff *skb, int seq)
 {
@@ -141,8 +155,17 @@ int mt7615_mcu_parse_response(struct mt76_dev *mdev, int cmd,
 	int ret = 0;
 
 	if (!skb) {
+		struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev,
+						      mt76);
+
+		if (dev->reset && test_bit(MT76_MCU_RESET, &mdev->phy.state))
+			return -EIO;
+
 		dev_err(mdev->dev, "Message %08x (seq %d) timeout\n",
 			cmd, seq);
+		if (dev->reset)
+			mt7615_mcu_dead(dev);
+
 		return -ETIMEDOUT;
 	}
 
