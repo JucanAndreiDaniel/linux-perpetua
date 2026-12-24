@@ -9,11 +9,14 @@
 // Based on mt6397-regulator.c
 //
 
+#include <linux/delay.h>
+#include <linux/interrupt.h>
 #include <linux/module.h>
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/regmap.h>
 #include <linux/mfd/mt6397/core.h>
+#include <linux/mfd/mt6357/core.h>
 #include <linux/mfd/mt6357/registers.h>
 #include <linux/regulator/driver.h>
 #include <linux/regulator/machine.h>
@@ -403,12 +406,78 @@ static struct mt6357_regulator_info mt6357_regulators[] = {
 	MT6357_REG_FIXED("ldo-vrf18", VRF18, 1800000),
 };
 
+/*
+ * Supplies of parts that can be shorted from the outside or break. Losing the
+ * others would take the system down, so the limiter of the LDO has to do.
+ */
+static const struct {
+	int id;
+	unsigned int hwirq;
+	const char *irq_name;
+} mt6357_oc_ldos[] = {
+	{ MT6357_ID_VIBR, MT6357_IRQ_VIBR_OC, "vibr" },
+	{ MT6357_ID_VMCH, MT6357_IRQ_VMCH_OC, "vmch" },
+};
+
+struct mt6357_oc {
+	struct regulator_dev *rdev;
+	u32 mask;
+};
+
+static irqreturn_t mt6357_oc_irq(int irq, void *data)
+{
+	struct mt6357_oc *oc = data;
+	struct regulator_dev *rdev = oc->rdev;
+	u32 status;
+
+	/* Charging the capacitors of the load takes a moment. */
+	usleep_range(3000, 4000);
+	if (regmap_read(rdev->regmap, MT6357_LDO_TOP_INT_RAW_STATUS1, &status) ||
+	    !(status & oc->mask))
+		return IRQ_HANDLED;
+
+	/* It stays off until its users have all let go of it. */
+	regmap_clear_bits(rdev->regmap, rdev->desc->enable_reg,
+			  rdev->desc->enable_mask);
+	dev_err(&rdev->dev, "over-current, switched off\n");
+	regulator_notifier_call_chain(rdev, REGULATOR_EVENT_OVER_CURRENT, NULL);
+
+	return IRQ_HANDLED;
+}
+
+static int mt6357_oc_init(struct platform_device *pdev, int id,
+			  struct regulator_dev *rdev)
+{
+	struct mt6357_oc *oc;
+	int i, irq;
+
+	for (i = 0; i < ARRAY_SIZE(mt6357_oc_ldos); i++)
+		if (mt6357_oc_ldos[i].id == id)
+			break;
+	if (i == ARRAY_SIZE(mt6357_oc_ldos))
+		return 0;
+
+	irq = platform_get_irq_byname(pdev, mt6357_oc_ldos[i].irq_name);
+	if (irq < 0)
+		return irq;
+
+	oc = devm_kzalloc(&pdev->dev, sizeof(*oc), GFP_KERNEL);
+	if (!oc)
+		return -ENOMEM;
+
+	oc->rdev = rdev;
+	oc->mask = BIT(mt6357_oc_ldos[i].hwirq - MT6357_IRQ_LDO_BASE - 16);
+
+	return devm_request_threaded_irq(&pdev->dev, irq, NULL, mt6357_oc_irq,
+					 IRQF_ONESHOT, mt6357_oc_ldos[i].irq_name, oc);
+}
+
 static int mt6357_regulator_probe(struct platform_device *pdev)
 {
 	struct mt6397_chip *mt6357 = dev_get_drvdata(pdev->dev.parent);
 	struct regulator_config config = {};
 	struct regulator_dev *rdev;
-	int i;
+	int i, ret;
 
 	device_set_of_node_from_dev(&pdev->dev, pdev->dev.parent);
 
@@ -425,6 +494,12 @@ static int mt6357_regulator_probe(struct platform_device *pdev)
 				mt6357_regulators[i].desc.name);
 			return PTR_ERR(rdev);
 		}
+
+		ret = mt6357_oc_init(pdev, i, rdev);
+		if (ret)
+			return dev_err_probe(&pdev->dev, ret,
+					     "failed to watch %s for over-current\n",
+					     mt6357_regulators[i].desc.name);
 	}
 
 	return 0;
