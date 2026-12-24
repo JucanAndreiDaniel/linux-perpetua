@@ -58,6 +58,12 @@ properties:
   memory-region:
     maxItems: 1
 
+  mediatek,infracfg:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description:
+      The syscon with the registers that keep the SCP awake, for an SCP
+      whose SRAM is off while it sleeps.
+
   cros-ec-rpmsg:
     $ref: /schemas/embedded-controller/google,cros-ec.yaml
     description:
@@ -151,6 +157,17 @@ required:
   - reg-names
 
 allOf:
+  - if:
+      properties:
+        compatible:
+          const: mediatek,mt6765-scp
+    then:
+      required:
+        - mediatek,infracfg
+    else:
+      properties:
+        mediatek,infracfg: false
+
   - if:
       properties:
         compatible:
