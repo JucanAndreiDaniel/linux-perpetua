@@ -45,6 +45,23 @@
 				       <3444000 2>, <3282000 1>, <2990000 0>;
 	};
 
+	/* An NTC of 100 kOhm in the battery, 100 kOhm to 1.8 V in the phone */
+	battery_ntc: battery-ntc {
+		compatible = "generic-adc-thermal";
+		#thermal-sensor-cells = <0>;
+		#io-channel-cells = <0>;
+		io-channels = <&pmic_adc MT6357_AUXADC_BAT_TEMP>;
+		io-channel-names = "sensor-channel";
+		temperature-lookup-table = <(-40000) 1759>, <(-35000) 1742>, <(-30000) 1720>,
+					   <(-25000) 1691>, <(-20000) 1654>, <(-15000) 1608>,
+					   <(-10000) 1551>, <(-5000) 1484>, <0 1405>,
+					   <5000 1316>, <10000 1218>, <15000 1114>,
+					   <20000 1007>, <25000 900>, <30000 796>,
+					   <35000 697>, <40000 605>, <45000 523>,
+					   <50000 449>, <55000 384>, <60000 327>,
+					   <65000 279>, <70000 238>, <80000 173>;
+	};
+
 	aliases {
 		mmc0 = &mmc0;
 	};
@@ -159,6 +176,22 @@
 		compatible = "mediatek,mt6765-scp-sensors";
 		mediatek,scp = <&scp>;
 		memory-region = <&scp_sensors_mem>;
+	};
+
+	thermal-zones {
+		battery-thermal {
+			polling-delay-passive = <0>;
+			polling-delay = <10000>;
+			thermal-sensors = <&battery_ntc>;
+
+			trips {
+				trip-crit {
+					temperature = <60000>;
+					hysteresis = <2000>;
+					type = "critical";
+				};
+			};
+		};
 	};
 
 	vibrator {
@@ -517,8 +550,13 @@
 
 	battery {
 		compatible = "mediatek,mt6357-battery";
-		io-channels = <&pmic_adc MT6357_AUXADC_BATADC>;
-		io-channel-names = "voltage";
+		io-channels = <&pmic_adc MT6357_AUXADC_BATADC>, <&battery_ntc>;
+		io-channel-names = "voltage", "temperature";
+		/* degrees Celsius, microampere, microvolt */
+		mediatek,charge-limits = <0 10 480000 4368000>,
+					 <10 15 1440000 4368000>,
+					 <15 50 2040000 4368000>,
+					 <50 60 2040000 4200000>;
 		shunt-resistor-micro-ohms = <10000>;
 		monitored-battery = <&battery>;
 		power-supplies = <&charger>;
