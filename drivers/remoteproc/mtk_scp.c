@@ -8,11 +8,13 @@
 #include <linux/err.h>
 #include <linux/interrupt.h>
 #include <linux/kernel.h>
+#include <linux/mfd/syscon.h>
 #include <linux/module.h>
 #include <linux/of_address.h>
 #include <linux/of_platform.h>
 #include <linux/of_reserved_mem.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/mtk_scp.h>
 #include <linux/rpmsg/mtk_rpmsg.h>
@@ -1258,6 +1260,14 @@ static struct mtk_scp *scp_rproc_init(struct platform_device *pdev,
 	scp->sram_size = resource_size(res);
 	scp->sram_phys = res->start;
 
+	if (scp->data->sleeps) {
+		scp->infracfg = syscon_regmap_lookup_by_phandle(dev->of_node,
+								"mediatek,infracfg");
+		if (IS_ERR(scp->infracfg))
+			return dev_err_cast_probe(dev, scp->infracfg,
+						  "no mediatek,infracfg to wake it with\n");
+	}
+
 	ret = scp->data->scp_clk_get(scp);
 	if (ret)
 		return ERR_PTR(ret);
@@ -1555,6 +1565,7 @@ static const struct mtk_scp_of_data mt6765_of_data = {
 	.host_to_scp_int_bit = MT8183_HOST_IPC_INT_BIT,
 	.ipi_buf_offset = 0x5c0,
 	.preloaded = true,
+	.sleeps = true,
 	.scp_sizes = &mt6765_scp_sizes,
 };
 

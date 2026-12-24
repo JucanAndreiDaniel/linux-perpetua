@@ -118,6 +118,8 @@ struct mtk_scp_of_data {
 	size_t ipi_buf_offset;
 	/* The bootloader has loaded the firmware; it only waits for its start */
 	bool preloaded;
+	/* Its SRAM is off while it sleeps; the infracfg wakes it */
+	bool sleeps;
 	const struct mtk_scp_sizes_data *scp_sizes;
 };
 
@@ -141,6 +143,7 @@ struct mtk_scp {
 	phys_addr_t sram_phys;
 
 	const struct mtk_scp_of_data *data;
+	struct regmap *infracfg;
 
 	struct mtk_share_obj __iomem *recv_buf;
 	struct mtk_share_obj __iomem *send_buf;
