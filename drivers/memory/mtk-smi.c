@@ -24,17 +24,21 @@
 /* SMI COMMON */
 #define SMI_L1LEN			0x100
 
+#define SMI_L1ARB(larbid)		(0x104 + ((larbid) << 2))
 #define SMI_L1_ARB			0x200
 #define SMI_BUS_SEL			0x220
 #define SMI_BUS_LARB_SHIFT(larbid)	((larbid) << 1)
 /* All are MMU0 defaultly. Only specialize mmu1 here. */
 #define F_MMU1_LARB(larbid)		(0x1 << SMI_BUS_LARB_SHIFT(larbid))
 
+#define SMI_WRR_REG0			0x228
 #define SMI_READ_FIFO_TH		0x230
 #define SMI_M4U_TH			0x234
 #define SMI_FIFO_TH1			0x238
 #define SMI_FIFO_TH2			0x23c
 #define SMI_DCM				0x300
+/* Turns of urgent requests, for the masters 1 and 2 */
+#define SMI_M_RWULTRA_WRR0(m, write)	(0x308 + (((m) - 1) << 4) + ((write) << 3))
 #define SMI_DUMMY			0x444
 
 /* SMI LARB */
@@ -86,7 +90,7 @@
 	(_id << 8 | _id << 10 | _id << 12 | _id << 14);	\
 })
 
-#define SMI_COMMON_INIT_REGS_NR		6
+#define SMI_COMMON_INIT_REGS_NR		12
 #define SMI_LARB_PORT_NR_MAX		32
 
 #define MTK_SMI_FLAG_THRT_UPDATE	BIT(0)
@@ -128,6 +132,7 @@ struct mtk_smi_common_plat {
 	u32			bus_sel; /* Balance some larbs to enter mmu0 or mmu1 */
 
 	const struct mtk_smi_reg_pair	*init;
+	bool			init_on_power; /* Users don't resume the common */
 };
 
 struct mtk_smi_larb_gen {
@@ -143,6 +148,7 @@ struct mtk_smi {
 	unsigned int			clk_num;
 	struct clk_bulk_data		clks[MTK_SMI_CLK_NR_MAX];
 	struct clk			*clk_async; /*only needed by mt2701*/
+	struct notifier_block		power_nb;
 	union {
 		void __iomem		*smi_ao_base; /* only for gen1 */
 		void __iomem		*base;	      /* only for gen2 */
@@ -239,16 +245,11 @@ static int mtk_smi_larb_config_port_mt8173(struct device *dev)
 	return 0;
 }
 
-static int mtk_smi_larb_config_port_gen2_general(struct device *dev)
+static void mtk_smi_larb_config_arbiter(struct mtk_smi_larb *larb)
 {
-	struct mtk_smi_larb *larb = dev_get_drvdata(dev);
-	u32 reg, flags_general = larb->larb_gen->flags_general;
 	const u8 *larbostd = larb->larb_gen->ostd ? larb->larb_gen->ostd[larb->larbid] : NULL;
-	struct arm_smccc_res res;
+	u32 reg, flags_general = larb->larb_gen->flags_general;
 	int i;
-
-	if (BIT(larb->larbid) & larb->larb_gen->larb_direct_to_common_mask)
-		return 0;
 
 	if (MTK_SMI_CAPS(flags_general, MTK_SMI_FLAG_THRT_UPDATE)) {
 		reg = readl_relaxed(larb->base + SMI_LARB_CMD_THRT_CON);
@@ -262,6 +263,19 @@ static int mtk_smi_larb_config_port_gen2_general(struct device *dev)
 
 	for (i = 0; i < SMI_LARB_PORT_NR_MAX && larbostd && !!larbostd[i]; i++)
 		writel_relaxed(larbostd[i], larb->base + SMI_LARB_OSTDL_PORTx(i));
+}
+
+static int mtk_smi_larb_config_port_gen2_general(struct device *dev)
+{
+	struct mtk_smi_larb *larb = dev_get_drvdata(dev);
+	u32 reg, flags_general = larb->larb_gen->flags_general;
+	struct arm_smccc_res res;
+	int i;
+
+	if (BIT(larb->larbid) & larb->larb_gen->larb_direct_to_common_mask)
+		return 0;
+
+	mtk_smi_larb_config_arbiter(larb);
 
 	/*
 	 * When mmu_en bits are in security world, the bank_sel still is in the
@@ -308,6 +322,7 @@ static int mtk_smi_larb_config_port_mt6765(struct device *dev)
 	if (larb->mmu)
 		return mtk_smi_larb_config_port_gen2_general(dev);
 
+	mtk_smi_larb_config_arbiter(larb);
 	mtk_smi_larb_bypass_iommu(larb);
 
 	return 0;
@@ -319,11 +334,21 @@ static int mtk_smi_larb_power_notify(struct notifier_block *nb,
 {
 	struct mtk_smi_larb *larb = container_of(nb, struct mtk_smi_larb, power_nb);
 
-	if (action == GENPD_NOTIFY_ON && !larb->mmu)
+	if (action == GENPD_NOTIFY_ON && !larb->mmu) {
+		mtk_smi_larb_config_arbiter(larb);
 		mtk_smi_larb_bypass_iommu(larb);
+	}
 
 	return NOTIFY_OK;
 }
+
+static const u8 mtk_smi_larb_mt6765_ostd[][SMI_LARB_PORT_NR_MAX] = {
+	[0] = {0x1f, 0x1f, 0x1f, 0x7, 0x7, 0x4, 0x4, 0x1f,},
+	[1] = {0x3, 0x1, 0x1, 0x1, 0x1, 0x5, 0x3, 0x1, 0x1, 0x1, 0x6,},
+	[2] = {0xc, 0x1, 0x4, 0x4, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1, 0x1,},
+	[3] = {0x16, 0x14, 0x2, 0x2, 0x2, 0x2, 0x4, 0x2, 0x2, 0x2, 0x2, 0x2,
+	       0x4, 0x4, 0x4, 0x2, 0x2, 0x2, 0x2, 0x2, 0x2,},
+};
 
 static const u8 mtk_smi_larb_mt6893_ostd[][SMI_LARB_PORT_NR_MAX] = {
 	[0] = {0x2, 0x6, 0x2, 0x2, 0x2, 0x28, 0x18, 0x18, 0x1, 0x1, 0x1, 0x8,
@@ -564,7 +589,8 @@ static const struct mtk_smi_larb_gen mtk_smi_larb_mt8183 = {
 
 static const struct mtk_smi_larb_gen mtk_smi_larb_mt6765 = {
 	.config_port                = mtk_smi_larb_config_port_mt6765,
-	.flags_general	            = MTK_SMI_FLAG_BYPASS_IOMMU,
+	.flags_general	            = MTK_SMI_FLAG_SW_FLAG | MTK_SMI_FLAG_BYPASS_IOMMU,
+	.ostd			    = mtk_smi_larb_mt6765_ostd,
 };
 
 static const struct mtk_smi_larb_gen mtk_smi_larb_mt8186 = {
@@ -711,6 +737,12 @@ static int mtk_smi_larb_probe(struct platform_device *pdev)
 
 	larb->smi.dev = dev;
 
+	/* The IOMMU sets the same number, if there is one */
+	if (larb->larb_gen->ostd)
+		of_property_read_u32(dev->of_node, "mediatek,larb-id", &larb->larbid);
+	if (larb->larbid >= MTK_LARB_NR_MAX)
+		return -EINVAL;
+
 	ret = mtk_smi_device_link_common(dev, &larb->smi_common_dev);
 	if (ret < 0)
 		return ret;
@@ -805,6 +837,21 @@ static struct platform_driver mtk_smi_larb_driver = {
 	}
 };
 
+static const struct mtk_smi_reg_pair mtk_smi_common_mt6765_init[SMI_COMMON_INIT_REGS_NR] = {
+	{SMI_L1LEN, 0xb},
+	{SMI_L1ARB(0), 0x1ba5},
+	{SMI_L1ARB(1), 0x1000},
+	{SMI_L1ARB(2), 0x15d3},
+	{SMI_L1ARB(3), 0x1000},
+	{SMI_WRR_REG0, 0x30c30c},
+	{SMI_DCM, 0x4fd},
+	{SMI_M_RWULTRA_WRR0(1, 0), 0x30c30c},
+	{SMI_M_RWULTRA_WRR0(1, 1), 0x30c30c},
+	{SMI_M_RWULTRA_WRR0(2, 0), 0x30c30c},
+	{SMI_M_RWULTRA_WRR0(2, 1), 0x30c30c},
+	{SMI_DUMMY, 0x1},
+};
+
 static const struct mtk_smi_reg_pair mtk_smi_common_mt6795_init[SMI_COMMON_INIT_REGS_NR] = {
 	{SMI_L1_ARB, 0x1b},
 	{SMI_M4U_TH, 0xce810c85},
@@ -833,6 +880,8 @@ static const struct mtk_smi_common_plat mtk_smi_common_mt6765 = {
 	.type	  = MTK_SMI_GEN2,
 	.has_gals = true,
 	.bus_sel  = F_MMU1_LARB(1),
+	.init     = mtk_smi_common_mt6765_init,
+	.init_on_power = true,
 };
 
 static const struct mtk_smi_common_plat mtk_smi_common_mt6779 = {
@@ -934,6 +983,27 @@ static const struct of_device_id mtk_smi_common_of_ids[] = {
 };
 MODULE_DEVICE_TABLE(of, mtk_smi_common_of_ids);
 
+static void mtk_smi_common_setup(struct mtk_smi *common)
+{
+	const struct mtk_smi_reg_pair *init = common->plat->init;
+	int i;
+
+	for (i = 0; i < SMI_COMMON_INIT_REGS_NR && init && init[i].offset; i++)
+		writel_relaxed(init[i].value, common->base + init[i].offset);
+
+	writel(common->plat->bus_sel, common->base + SMI_BUS_SEL);
+}
+
+/* The power domain keeps the clocks of the common on */
+static int mtk_smi_common_power_notify(struct notifier_block *nb,
+				       unsigned long action, void *data)
+{
+	if (action == GENPD_NOTIFY_ON)
+		mtk_smi_common_setup(container_of(nb, struct mtk_smi, power_nb));
+
+	return NOTIFY_OK;
+}
+
 static int mtk_smi_common_probe(struct platform_device *pdev)
 {
 	struct device *dev = &pdev->dev;
@@ -983,6 +1053,13 @@ static int mtk_smi_common_probe(struct platform_device *pdev)
 			return ret;
 	}
 
+	if (common->plat->init_on_power) {
+		common->power_nb.notifier_call = mtk_smi_common_power_notify;
+		ret = dev_pm_genpd_add_notifier(dev, &common->power_nb);
+		if (ret)
+			return ret;
+	}
+
 	pm_runtime_enable(dev);
 	platform_set_drvdata(pdev, common);
 	return 0;
@@ -992,6 +1069,8 @@ static void mtk_smi_common_remove(struct platform_device *pdev)
 {
 	struct mtk_smi *common = dev_get_drvdata(&pdev->dev);
 
+	if (common->plat->init_on_power)
+		dev_pm_genpd_remove_notifier(&pdev->dev);
 	if (common->plat->type == MTK_SMI_GEN2_SUB_COMM)
 		device_link_remove(&pdev->dev, common->smi_common_dev);
 	pm_runtime_disable(&pdev->dev);
@@ -1001,9 +1080,7 @@ static void mtk_smi_common_remove(struct platform_device *pdev)
 static int __maybe_unused mtk_smi_common_resume(struct device *dev)
 {
 	struct mtk_smi *common = dev_get_drvdata(dev);
-	const struct mtk_smi_reg_pair *init = common->plat->init;
-	u32 bus_sel = common->plat->bus_sel; /* default is 0 */
-	int ret, i;
+	int ret;
 
 	ret = clk_bulk_prepare_enable(common->clk_num, common->clks);
 	if (ret)
@@ -1012,10 +1089,7 @@ static int __maybe_unused mtk_smi_common_resume(struct device *dev)
 	if (common->plat->type != MTK_SMI_GEN2)
 		return 0;
 
-	for (i = 0; i < SMI_COMMON_INIT_REGS_NR && init && init[i].offset; i++)
-		writel_relaxed(init[i].value, common->base + init[i].offset);
-
-	writel(bus_sel, common->base + SMI_BUS_SEL);
+	mtk_smi_common_setup(common);
 	return 0;
 }
 
