@@ -110,6 +110,11 @@ static const struct resource mt6357_accdet_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_ACCDET_EINT0, "eint0"),
 };
 
+static const struct resource mt6357_battery_resources[] = {
+	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_BAT_H, "high"),
+	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_BAT_L, "low"),
+};
+
 static const struct resource mt6357_keys_resources[] = {
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_PWRKEY, "powerkey"),
 	DEFINE_RES_IRQ_NAMED(MT6357_IRQ_HOMEKEY, "homekey"),
@@ -180,7 +185,9 @@ static const struct mfd_cell mt6357_devs[] = {
 		.of_compatible = "mediatek,mt6357-auxadc"
 	}, {
 		.name = "mt6357-battery",
-		.of_compatible = "mediatek,mt6357-battery"
+		.of_compatible = "mediatek,mt6357-battery",
+		.num_resources = ARRAY_SIZE(mt6357_battery_resources),
+		.resources = mt6357_battery_resources,
 	}, {
 		.name = "mt6357-regulator",
 	}, {
