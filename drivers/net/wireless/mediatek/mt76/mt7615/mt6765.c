@@ -109,15 +109,30 @@ static void mt6765_wmac_remove(struct platform_device *pdev)
 	pm_runtime_put_sync(&pdev->dev);
 }
 
-/* mac80211 has stopped the device; its firmware needs power to survive. */
-static int mt6765_wmac_suspend(struct device *dev)
+/*
+ * mac80211 has stopped the device; its firmware needs power to survive. The
+ * firmware lets the subsystem sleep once the hardware is its own.
+ */
+static int mt6765_wmac_suspend(struct device *pdev)
 {
-	device_set_awake_path(dev);
+	struct mt76_dev *mdev = dev_get_drvdata(pdev);
+	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
 
-	return 0;
+	device_set_awake_path(pdev);
+
+	return mt7615_mcu_set_fw_ctrl(dev);
 }
 
-static DEFINE_SIMPLE_DEV_PM_OPS(mt6765_wmac_pm_ops, mt6765_wmac_suspend, NULL);
+static int mt6765_wmac_resume(struct device *pdev)
+{
+	struct mt76_dev *mdev = dev_get_drvdata(pdev);
+	struct mt7615_dev *dev = container_of(mdev, struct mt7615_dev, mt76);
+
+	return mt7615_mcu_set_drv_ctrl(dev);
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mt6765_wmac_pm_ops, mt6765_wmac_suspend,
+				mt6765_wmac_resume);
 
 static const struct of_device_id mt6765_wmac_of_match[] = {
 	{ .compatible = "mediatek,mt6765-wifi" },
