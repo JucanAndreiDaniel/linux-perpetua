@@ -61,17 +61,18 @@ properties:
   monitored-battery: true
 
   interrupts:
-    minItems: 1
     items:
       - description: |
           Interrupt sends an active low, 256 μs pulse to host to report the
           charger device status and faults. Where the INT pin is not connected
           this can be the STAT pin, which is low while the battery charges and
           has to be watched for both edges.
-      - description:
-          Another device's interrupt for VBUS coming and going, for boards that
-          only connect STAT. That pin does not change when the cable is pulled
-          from a full battery.
+
+  power-supplies:
+    description:
+      What finds out how much current the USB port allows. It also tells about
+      VBUS coming and going, which the STAT pin does not when the battery is
+      full.
 
   ti,no-thermistor:
     type: boolean
