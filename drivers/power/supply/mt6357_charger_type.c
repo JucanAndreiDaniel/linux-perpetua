@@ -163,7 +163,9 @@ static void mt6357_charger_type_work(struct work_struct *work)
 		return;
 	}
 
-	online = val & CHR_TOP_CON0_CHRDET;
+	/* A host senses the VBUS it makes itself. */
+	online = (val & CHR_TOP_CON0_CHRDET) &&
+		 phy_get_mode(ct->phy) != PHY_MODE_USB_HOST;
 	if (online == ct->online)
 		return;
 
