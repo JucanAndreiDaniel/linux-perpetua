@@ -10,12 +10,20 @@
 #include <linux/kernel.h>
 #include <linux/module.h>
 #include <linux/platform_device.h>
+#include <linux/regmap.h>
 #include <linux/time64.h>
 #include <linux/remoteproc/mtk_scp.h>
 
 #include "mtk_common.h"
 
 #define SCP_TIMEOUT_US		(2000 * USEC_PER_MSEC)
+
+#define INFRA_IRQ_SET		0xb14
+#define INFRA_IRQ_CLR		0xb18
+#define  INFRA_IRQ_KEY		0xa0
+#define  INFRA_IRQ_SCP_WAKE	BIT(0)	/* the SCP clears them when done */
+#define  INFRA_IRQ_SCP_SLEEP	BIT(1)
+#define SCP_WAKE_TIMEOUT_US	(50 * USEC_PER_MSEC)
 
 /**
  * scp_ipi_register() - register an ipi function
@@ -140,6 +148,19 @@ void scp_ipi_unlock(struct mtk_scp *scp, u32 id)
 }
 EXPORT_SYMBOL_GPL(scp_ipi_unlock);
 
+static int scp_request(struct mtk_scp *scp, u32 request)
+{
+	u32 val;
+	int ret;
+
+	regmap_write(scp->infracfg, INFRA_IRQ_SET, INFRA_IRQ_KEY | request);
+	ret = regmap_read_poll_timeout(scp->infracfg, INFRA_IRQ_SET, val,
+				       !(val & request), 10, SCP_WAKE_TIMEOUT_US);
+	regmap_write(scp->infracfg, INFRA_IRQ_CLR, val);
+
+	return ret;
+}
+
 /**
  * scp_ipi_send() - send data from AP to scp.
  *
@@ -179,12 +200,20 @@ int scp_ipi_send(struct mtk_scp *scp, u32 id, const void *buf, unsigned int len,
 
 	mutex_lock(&scp->send_lock);
 
+	if (scp->data->sleeps) {
+		ret = scp_request(scp, INFRA_IRQ_SCP_WAKE);
+		if (ret) {
+			dev_err(scp->dev, "%s: the SCP does not wake up\n", __func__);
+			goto unlock_mutex;
+		}
+	}
+
 	 /* Wait until SCP receives the last command */
 	ret = readl_poll_timeout_atomic(scp->cluster->reg_base + scp->data->host_to_scp_reg,
 					val, !val, 0, SCP_TIMEOUT_US);
 	if (ret) {
 		dev_err(scp->dev, "%s: IPI timeout!\n", __func__);
-		goto unlock_mutex;
+		goto let_sleep;
 	}
 
 	scp_memcpy_aligned((void __iomem *)send_obj + scp_ipi_data_offset(scp), buf, len);
@@ -209,6 +238,9 @@ int scp_ipi_send(struct mtk_scp *scp, u32 id, const void *buf, unsigned int len,
 			ret = 0;
 	}
 
+let_sleep:
+	if (scp->data->sleeps && scp_request(scp, INFRA_IRQ_SCP_SLEEP))
+		dev_warn(scp->dev, "the SCP is kept awake\n");
 unlock_mutex:
 	mutex_unlock(&scp->send_lock);
 	clk_disable(scp->clk);
