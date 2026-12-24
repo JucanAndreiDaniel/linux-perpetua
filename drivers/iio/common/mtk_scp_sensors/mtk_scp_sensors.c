@@ -535,6 +535,7 @@ static int mtk_scp_sensors_probe(struct platform_device *pdev)
 
 	st = iio_priv(indio_dev);
 	st->dev = dev;
+	platform_set_drvdata(pdev, indio_dev);
 	init_completion(&st->ready);
 	init_completion(&st->reply);
 	INIT_DELAYED_WORK(&st->idle, sensor_idle);
@@ -602,6 +603,25 @@ err_ipi:
 	return ret;
 }
 
+/* The next read switches them on again. */
+static int mtk_scp_sensors_suspend(struct device *dev)
+{
+	struct mtk_scp_sensors *st = iio_priv(dev_get_drvdata(dev));
+	int i;
+
+	cancel_delayed_work_sync(&st->idle);
+
+	guard(mutex)(&st->lock);
+
+	for (i = 0; i < SENSOR_COUNT; i++)
+		if (st->on[i] && sensor_enable(st, i, false))
+			dev_warn(dev, "sensor %d does not switch off\n", i);
+
+	return 0;
+}
+
+static DEFINE_SIMPLE_DEV_PM_OPS(mtk_scp_sensors_pm_ops, mtk_scp_sensors_suspend, NULL);
+
 static const struct of_device_id mtk_scp_sensors_of_match[] = {
 	{ .compatible = "mediatek,mt6765-scp-sensors" },
 	{ }
@@ -612,6 +632,7 @@ static struct platform_driver mtk_scp_sensors_driver = {
 	.driver = {
 		.name = "mtk-scp-sensors",
 		.of_match_table = mtk_scp_sensors_of_match,
+		.pm = pm_sleep_ptr(&mtk_scp_sensors_pm_ops),
 	},
 	.probe = mtk_scp_sensors_probe,
 };
