@@ -144,6 +144,15 @@
 			alloc-ranges = <0 0x40000000 0 0x80000000>;
 		};
 
+		/* The SCP reaches memory below 0xa0000000. */
+		scp_log_mem: scp-log {
+			compatible = "shared-dma-pool";
+			size = <0 0x10000>;
+			alignment = <0 0x10000>;
+			alloc-ranges = <0 0x40000000 0 0x50000000>;
+			no-map;
+		};
+
 		scp_sensors_mem: scp-sensors {
 			size = <0 0x100000>;
 			alignment = <0 0x100000>;
@@ -859,6 +868,7 @@
 };
 
 &scp {
+	memory-region = <&scp_log_mem>;
 	status = "okay";
 };
 
