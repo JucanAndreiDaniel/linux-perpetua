@@ -33,6 +33,7 @@
 #include "mtk_drm_drv.h"
 
 #define DSI_START		0x00
+#define VM_CMD_START			BIT(16)
 
 #define DSI_INTEN		0x08
 
@@ -42,6 +43,7 @@
 #define TE_RDY_INT_FLAG			BIT(2)
 #define VM_DONE_INT_FLAG		BIT(3)
 #define EXT_TE_RDY_INT_FLAG		BIT(4)
+#define VM_CMD_DONE_INT_FLAG		BIT(5)
 #define DSI_BUSY			BIT(31)
 
 #define DSI_CON_CTRL		0x10
@@ -141,7 +143,14 @@
 
 /* DSI_VM_CMD_CON */
 #define VM_CMD_EN			BIT(0)
+#define VM_LONG_PKT			BIT(1)
 #define TS_VFP_EN			BIT(5)
+#define VM_CM_DATA_ID			GENMASK(15, 8)
+#define VM_CM_DATA_0			GENMASK(23, 16)
+#define VM_CM_DATA_1			GENMASK(31, 24)
+
+/* Payload registers that follow DSI_VM_CMD_CON */
+#define VM_CMD_MAX_LEN			16
 
 /* DSI_SHADOW_DEBUG */
 #define FORCE_COMMIT			BIT(0)
@@ -198,6 +207,7 @@ struct mtk_dsi_driver_data {
 	bool has_size_ctl;
 	bool cmdq_long_packet_ctl;
 	bool support_per_frame_lp;
+	bool support_vm_cmd;
 };
 
 struct mtk_dsi {
@@ -611,6 +621,9 @@ static void mtk_dsi_set_interrupt_enable(struct mtk_dsi *dsi)
 {
 	u32 inten = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
 
+	if (dsi->driver_data->support_vm_cmd)
+		inten |= VM_CMD_DONE_INT_FLAG;
+
 	writel(inten, dsi->regs + DSI_INTEN);
 }
 
@@ -647,15 +660,19 @@ static irqreturn_t mtk_dsi_irq(int irq, void *dev_id)
 {
 	struct mtk_dsi *dsi = dev_id;
 	u32 status, tmp;
-	u32 flag = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG;
+	u32 flag = LPRX_RD_RDY_INT_FLAG | CMD_DONE_INT_FLAG | VM_DONE_INT_FLAG |
+		   VM_CMD_DONE_INT_FLAG;
 
 	status = readl(dsi->regs + DSI_INTSTA) & flag;
 
 	if (status) {
-		do {
-			mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
-			tmp = readl(dsi->regs + DSI_INTSTA);
-		} while (tmp & DSI_BUSY);
+		/* Commands in the front porch end while the video keeps it busy */
+		if (status & ~VM_CMD_DONE_INT_FLAG) {
+			do {
+				mtk_dsi_mask(dsi, DSI_RACK, RACK, RACK);
+				tmp = readl(dsi->regs + DSI_INTSTA);
+			} while (tmp & DSI_BUSY);
+		}
 
 		mtk_dsi_mask(dsi, DSI_INTSTA, status, 0);
 		mtk_dsi_irq_data_set(dsi, status);
@@ -1140,6 +1157,47 @@ static ssize_t mtk_dsi_host_send_cmd(struct mtk_dsi *dsi,
 		return 0;
 }
 
+/*
+ * Send a write in the front porch of the next frame. The video goes on, while
+ * a switch to command mode and back shows on the screen.
+ */
+static int mtk_dsi_host_send_vm_cmd(struct mtk_dsi *dsi,
+				    const struct mipi_dsi_msg *msg)
+{
+	void __iomem *con = dsi->regs + dsi->driver_data->reg_vm_cmd_off;
+	const u8 *tx_buf = msg->tx_buf;
+	u32 payload[VM_CMD_MAX_LEN / 4] = {};
+	u32 val = VM_CMD_EN | TS_VFP_EN | FIELD_PREP(VM_CM_DATA_ID, msg->type);
+	int i;
+
+	if (msg->tx_len > 2) {
+		val |= VM_LONG_PKT | FIELD_PREP(VM_CM_DATA_0, msg->tx_len);
+
+		for (i = 0; i < msg->tx_len; i++)
+			payload[i / 4] |= tx_buf[i] << (i % 4 * 8);
+
+		for (i = 0; i < DIV_ROUND_UP(msg->tx_len, 4); i++)
+			writel(payload[i], con + 4 + i * 4);
+	} else {
+		if (msg->tx_len > 0)
+			val |= FIELD_PREP(VM_CM_DATA_0, tx_buf[0]);
+		if (msg->tx_len > 1)
+			val |= FIELD_PREP(VM_CM_DATA_1, tx_buf[1]);
+	}
+
+	mtk_dsi_irq_data_clear(dsi, VM_CMD_DONE_INT_FLAG);
+	writel(val, con);
+	mtk_dsi_mask(dsi, DSI_START, VM_CMD_START, 0);
+	mtk_dsi_mask(dsi, DSI_START, VM_CMD_START, VM_CMD_START);
+
+	if (!wait_event_timeout(dsi->irq_wait_queue,
+				dsi->irq_data & VM_CMD_DONE_INT_FLAG,
+				msecs_to_jiffies(100)))
+		return -ETIME;
+
+	return 0;
+}
+
 static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 				     const struct mipi_dsi_msg *msg)
 {
@@ -1153,6 +1211,13 @@ static ssize_t mtk_dsi_host_transfer(struct mipi_dsi_host *host,
 	int ret, i;
 
 	dsi_mode = readl(dsi->regs + DSI_MODE_CTRL);
+	if ((dsi_mode & MODE) && dsi->driver_data->support_vm_cmd &&
+	    !MTK_DSI_HOST_IS_READ(msg->type) &&
+	    msg->tx_len <= VM_CMD_MAX_LEN) {
+		ret = mtk_dsi_host_send_vm_cmd(dsi, msg);
+		return ret ? ret : msg->tx_len;
+	}
+
 	if (dsi_mode & MODE) {
 		mtk_dsi_stop(dsi);
 		ret = mtk_dsi_switch_to_cmd_mode(dsi, VM_DONE_INT_FLAG, 500);
@@ -1310,6 +1375,15 @@ static const struct mtk_dsi_driver_data mt8183_dsi_driver_data = {
 	.has_size_ctl = true,
 };
 
+static const struct mtk_dsi_driver_data mt6765_dsi_driver_data = {
+	.reg_cmdq_off = 0x200,
+	.reg_vm_cmd_off = 0x130,
+	.reg_shadow_dbg_off = 0x190,
+	.has_shadow_ctl = true,
+	.has_size_ctl = true,
+	.support_vm_cmd = true,
+};
+
 static const struct mtk_dsi_driver_data mt8186_dsi_driver_data = {
 	.reg_cmdq_off = 0xd00,
 	.reg_vm_cmd_off = 0x200,
@@ -1330,6 +1404,7 @@ static const struct mtk_dsi_driver_data mt8188_dsi_driver_data = {
 
 static const struct of_device_id mtk_dsi_of_match[] = {
 	{ .compatible = "mediatek,mt2701-dsi", .data = &mt2701_dsi_driver_data },
+	{ .compatible = "mediatek,mt6765-dsi", .data = &mt6765_dsi_driver_data },
 	{ .compatible = "mediatek,mt8167-dsi", .data = &mt2701_dsi_driver_data },
 	{ .compatible = "mediatek,mt8173-dsi", .data = &mt8173_dsi_driver_data },
 	{ .compatible = "mediatek,mt8183-dsi", .data = &mt8183_dsi_driver_data },
