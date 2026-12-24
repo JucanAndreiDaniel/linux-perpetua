@@ -603,6 +603,10 @@ pvr_queue_prepare_job(struct drm_sched_job *sched_job,
 	 *		internal_dep = pvr_queue_get_job_xxxx_fence(queue, job);
 	 */
 
+	if (!internal_dep && job->prev_frag_scheduled &&
+	    !dma_fence_is_signaled(job->prev_frag_scheduled))
+		internal_dep = dma_fence_get(job->prev_frag_scheduled);
+
 	/* The paired job fence should come last, when everything else is ready. */
 	if (!internal_dep)
 		internal_dep = pvr_queue_get_paired_frag_job_dep(job);
@@ -1201,6 +1205,7 @@ void pvr_queue_job_cleanup(struct pvr_job *job)
 	pvr_queue_fence_put(job->done_fence);
 	pvr_queue_fence_put(job->cccb_fence);
 	pvr_kccb_fence_put(job->kccb_fence);
+	dma_fence_put(job->prev_frag_scheduled);
 
 	if (job->base.s_fence)
 		drm_sched_job_cleanup(&job->base);
