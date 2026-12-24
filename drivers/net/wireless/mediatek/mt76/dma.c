@@ -4,6 +4,7 @@
  */
 
 #include <linux/dma-mapping.h>
+#include <linux/swiotlb.h>
 #include "mt76.h"
 #include "dma.h"
 #include "mt76_connac.h"
@@ -1013,6 +1014,26 @@ mt76_add_fragment(struct mt76_dev *dev, struct mt76_queue *q, void *data,
 		dev_kfree_skb(skb);
 }
 
+/*
+ * A buffer keeps its part of a restricted DMA pool for as long as someone has
+ * the packet, and a socket nobody reads from has it for good. Hand out a copy.
+ */
+static struct sk_buff *
+mt76_dma_rx_copy_skb(struct mt76_dev *dev, struct mt76_queue *q, void *data,
+		     int len, bool allow_direct)
+{
+	struct sk_buff *skb;
+
+	skb = napi_alloc_skb(&dev->napi[q - dev->q_rx], len);
+	if (!skb)
+		return NULL;
+
+	skb_put_data(skb, data + q->buf_offset, len);
+	mt76_put_page_pool_buf(data, allow_direct);
+
+	return skb;
+}
+
 static int
 mt76_dma_rx_process(struct mt76_dev *dev, struct mt76_queue *q, int budget)
 {
@@ -1022,6 +1043,7 @@ mt76_dma_rx_process(struct mt76_dev *dev, struct mt76_queue *q, int budget)
 	bool check_ddone = false;
 	bool allow_direct = !mt76_queue_is_wed_rx(q) &&
 			    !mt76_queue_is_wed_rro_rxdmad_c(q);
+	bool copy = is_swiotlb_force_bounce(dev->dma_dev);
 	bool more;
 
 	if ((q->flags & MT_QFLAG_WED_RRO_EN) ||
@@ -1086,16 +1108,22 @@ mt76_dma_rx_process(struct mt76_dev *dev, struct mt76_queue *q, int budget)
 		    !(dev->drv->rx_check(dev, data, len)))
 			goto free_frag;
 
-		skb = napi_build_skb(data, q->buf_size);
-		if (!skb)
-			goto free_frag;
+		if (copy && !more) {
+			skb = mt76_dma_rx_copy_skb(dev, q, data, len,
+						   allow_direct);
+			if (!skb)
+				goto free_frag;
+		} else {
+			skb = napi_build_skb(data, q->buf_size);
+			if (!skb)
+				goto free_frag;
 
-		skb_reserve(skb, q->buf_offset);
-		skb_mark_for_recycle(skb);
+			skb_reserve(skb, q->buf_offset);
+			skb_mark_for_recycle(skb);
+			__skb_put(skb, len);
+		}
 
 		*(u32 *)skb->cb = info;
-
-		__skb_put(skb, len);
 		done++;
 
 		if (more) {
