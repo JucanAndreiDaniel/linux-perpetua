@@ -979,7 +979,7 @@ static int bq256xx_get_charger_property(struct power_supply *psy,
 		} else if (state.bat_fault) {
 			val->intval = POWER_SUPPLY_HEALTH_OVERVOLTAGE;
 		} else {
-			switch (state.chrg_stat) {
+			switch (state.chrg_fault) {
 			case BQ256XX_CHRG_FAULT_INPUT:
 				val->intval =
 					POWER_SUPPLY_HEALTH_UNSPEC_FAILURE;
@@ -992,6 +992,7 @@ static int bq256xx_get_charger_property(struct power_supply *psy,
 				POWER_SUPPLY_HEALTH_SAFETY_TIMER_EXPIRE;
 				break;
 			default:
+				val->intval = POWER_SUPPLY_HEALTH_GOOD;
 				break;
 			}
 
@@ -1009,7 +1010,6 @@ static int bq256xx_get_charger_property(struct power_supply *psy,
 				val->intval = POWER_SUPPLY_HEALTH_HOT;
 				break;
 			default:
-				val->intval = POWER_SUPPLY_HEALTH_GOOD;
 				break;
 			}
 		}
