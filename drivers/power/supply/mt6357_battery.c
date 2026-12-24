@@ -3,7 +3,10 @@
  * Battery monitor of the MediaTek MT6357 PMIC
  *
  * The FGADC measures the current through a sense resistor, the AUXADC the
- * voltage. The capacity comes from both, through the ADC battery helper.
+ * voltage. The ADC battery helper gets a capacity from both, which wanders with
+ * the load. The FGADC also counts the charge that flows, which is exact but says
+ * nothing about the start, and errors add up. So follow the counter, and let the
+ * other capacity correct it slowly.
  *
  * With a thermistor and a table of limits, the driver also keeps the charger
  * within what the battery takes at its temperature.
@@ -44,6 +47,18 @@
 
 /* The voltage over the sense resistor, for one step of the FGADC */
 #define FGADC_NV_PER_STEP	3143
+
+/* The counter adds the steps of the current up, so many times a second. */
+#define FGADC_COUNT_HZ		16
+
+/* How long the capacity from the voltage takes to correct the counted one */
+#define GAUGE_PERIOD_S		10
+#define GAUGE_SETTLED_POLLS	8
+#define GAUGE_REST_UA		50000
+#define GAUGE_REST_S		(20 * 60)
+#define GAUGE_LOAD_S		(4 * 3600)
+#define GAUGE_EMPTY_S		(3 * 60)
+#define GAUGE_EMPTY_PERCENT	5
 
 #define CHARGE_POLL_TIME	(10 * HZ)
 /* The temperature changes slowly while the rest of the device sleeps. */
@@ -92,6 +107,15 @@ struct mt6357_battery {
 	int level;
 	int read_errors;
 
+	/* The lock of the helper protects the gauge and the latch of the FGADC. */
+	bool settled;
+	u32 counter;
+	u32 correct_counter;
+	time64_t correct_time;
+	s64 full;		/* in steps of the counter, as the charge */
+	s64 charge;
+	int percent;
+
 	/* Protects the state of the voltage monitor */
 	struct mutex lbat_lock;
 	struct notifier_block cpufreq_nb;
@@ -100,10 +124,16 @@ struct mt6357_battery {
 	bool volt_low;
 };
 
-static int mt6357_battery_read_current(struct mt6357_battery *bat, int *ua)
+static int mt6357_battery_steps_to_ua(struct mt6357_battery *bat, s64 steps)
+{
+	return div_s64(steps * FGADC_NV_PER_STEP * 1000, bat->sense_uohm);
+}
+
+static int mt6357_battery_read_fgadc(struct mt6357_battery *bat, int *ua,
+				     u32 *counter)
 {
 	struct regmap *regmap = bat->regmap;
-	unsigned int val, raw;
+	unsigned int val, raw, low, high;
 	int ret, err;
 
 	ret = regmap_update_bits(regmap, MT6357_FGADC_CON1, FGADC_CMD_MASK,
@@ -116,6 +146,10 @@ static int mt6357_battery_read_current(struct mt6357_battery *bat, int *ua)
 				       FGADC_TIMEOUT_US);
 	if (!ret)
 		ret = regmap_read(regmap, MT6357_FGADC_CUR_CON0, &raw);
+	if (!ret)
+		ret = regmap_read(regmap, MT6357_FGADC_CAR_CON0, &low);
+	if (!ret)
+		ret = regmap_read(regmap, MT6357_FGADC_CAR_CON1, &high);
 
 	/* Release the latch even after an error, or the next read fails too. */
 	err = regmap_update_bits(regmap, MT6357_FGADC_CON1, FGADC_CMD_MASK,
@@ -130,20 +164,111 @@ static int mt6357_battery_read_current(struct mt6357_battery *bat, int *ua)
 	if (ret || err)
 		return ret ?: err;
 
-	*ua = div_s64((s64)(s16)raw * FGADC_NV_PER_STEP * 1000, bat->sense_uohm);
+	*ua = mt6357_battery_steps_to_ua(bat, (s16)raw);
+	*counter = high << 16 | low;
 	return 0;
+}
+
+/* Pull the counted charge towards the one from the voltage */
+static void mt6357_battery_correct_charge(struct mt6357_battery *bat, u32 counter)
+{
+	struct adc_battery_helper *help = &bat->helper;
+	time64_t now = ktime_get_boottime_seconds();
+	s64 target = div_s64(bat->full * help->capacity, 100);
+	int elapsed, ua, seconds;
+
+	/* It takes a few measurements after a start or a resume. */
+	if (help->poll_count < GAUGE_SETTLED_POLLS) {
+		if (!bat->settled)
+			bat->charge = target;
+		return;
+	}
+
+	elapsed = min_t(time64_t, now - bat->correct_time, INT_MAX);
+	if (bat->settled && elapsed < GAUGE_PERIOD_S)
+		return;
+
+	ua = mt6357_battery_steps_to_ua(bat, (s32)(counter - bat->correct_counter)) /
+	     FGADC_COUNT_HZ / max(elapsed, 1);
+	if (!bat->settled || help->status == POWER_SUPPLY_STATUS_FULL)
+		seconds = 0;
+	else if (help->capacity <= GAUGE_EMPTY_PERCENT)
+		/* The system must be off before the voltage is too low. */
+		seconds = GAUGE_EMPTY_S;
+	else if (abs(ua) < GAUGE_REST_UA)
+		seconds = GAUGE_REST_S;
+	else
+		seconds = GAUGE_LOAD_S;
+
+	if (elapsed >= seconds)
+		bat->charge = target;
+	else
+		bat->charge += div_s64((target - bat->charge) * elapsed, seconds);
+
+	bat->settled = true;
+	bat->correct_time = now;
+	bat->correct_counter = counter;
+}
+
+static void mt6357_battery_update_gauge(struct mt6357_battery *bat, u32 counter)
+{
+	s32 steps = counter - bat->counter;
+	bool settled = bat->settled;
+	int percent;
+
+	bat->counter = counter;
+	bat->charge += steps;
+	mt6357_battery_correct_charge(bat, counter);
+	bat->charge = clamp(bat->charge, 0, bat->full);
+
+	percent = div64_s64(bat->charge * 100 + bat->full / 2, bat->full);
+	/* A correction should not look like charging while there is none. */
+	if (settled && bat->helper.status != POWER_SUPPLY_STATUS_FULL)
+		percent = steps < 0 ? min(percent, bat->percent) :
+				      max(percent, bat->percent);
+	if (percent == bat->percent)
+		return;
+
+	bat->percent = percent;
+	power_supply_changed(bat->helper.psy);
 }
 
 static int mt6357_battery_read(struct power_supply *psy, int *volt, int *curr)
 {
 	struct mt6357_battery *bat = power_supply_get_drvdata(psy);
+	u32 counter;
 	int ret;
 
 	ret = iio_read_channel_processed_scale(bat->voltage, volt, 1000);
 	if (ret < 0)
 		return ret;
 
-	return mt6357_battery_read_current(bat, curr);
+	ret = mt6357_battery_read_fgadc(bat, curr, &counter);
+	if (ret)
+		return ret;
+
+	if (bat->full)
+		mt6357_battery_update_gauge(bat, counter);
+
+	return 0;
+}
+
+static int mt6357_battery_get_charge(struct mt6357_battery *bat,
+				     enum power_supply_property psp, int *val)
+{
+	int full_uah = bat->helper.psy->battery_info->charge_full_design_uah;
+
+	if (!bat->full)
+		return -ENODATA;
+
+	guard(mutex)(&bat->helper.lock);
+
+	if (psp == POWER_SUPPLY_PROP_CHARGE_NOW)
+		*val = div64_s64(bat->charge * full_uah, bat->full);
+	else
+		*val = full_uah;
+
+	return 0;
 }
 
 static int mt6357_battery_read_temp(struct mt6357_battery *bat, int *mc)
@@ -451,6 +576,8 @@ static const enum power_supply_property mt6357_battery_properties[] = {
 	POWER_SUPPLY_PROP_VOLTAGE_OCV,
 	POWER_SUPPLY_PROP_CURRENT_NOW,
 	POWER_SUPPLY_PROP_CAPACITY,
+	POWER_SUPPLY_PROP_CHARGE_NOW,
+	POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN,
 	POWER_SUPPLY_PROP_PRESENT,
 	POWER_SUPPLY_PROP_SCOPE,
 	POWER_SUPPLY_PROP_TEMP,
@@ -483,8 +610,22 @@ static int mt6357_battery_get_property(struct power_supply *psy,
 	struct mt6357_battery *bat = power_supply_get_drvdata(psy);
 	int ret, mc;
 
-	if (psp != POWER_SUPPLY_PROP_TEMP && psp != POWER_SUPPLY_PROP_HEALTH)
+	switch (psp) {
+	case POWER_SUPPLY_PROP_CHARGE_NOW:
+	case POWER_SUPPLY_PROP_CHARGE_FULL_DESIGN:
+		return mt6357_battery_get_charge(bat, psp, &val->intval);
+	case POWER_SUPPLY_PROP_CAPACITY:
+		if (!bat->full)
+			return adc_battery_helper_get_property(psy, psp, val);
+		scoped_guard(mutex, &bat->helper.lock)
+			val->intval = bat->percent;
+		return 0;
+	case POWER_SUPPLY_PROP_TEMP:
+	case POWER_SUPPLY_PROP_HEALTH:
+		break;
+	default:
 		return adc_battery_helper_get_property(psy, psp, val);
+	}
 
 	if (!bat->temperature)
 		return -ENODATA;
@@ -623,6 +764,17 @@ static int mt6357_battery_probe(struct platform_device *pdev)
 	ret = adc_battery_helper_init(&bat->helper, psy, mt6357_battery_read, NULL);
 	if (ret)
 		return ret;
+
+	/* Without the size of the battery there is only the voltage to go by. */
+	if (psy->battery_info->charge_full_design_uah > 0) {
+		scoped_guard(mutex, &bat->helper.lock) {
+			bat->percent = bat->helper.capacity;
+			bat->full = div_s64((s64)psy->battery_info->charge_full_design_uah *
+					    bat->sense_uohm * 3600 * FGADC_COUNT_HZ,
+					    FGADC_NV_PER_STEP * 1000);
+			bat->charge = div_s64(bat->full * bat->percent, 100);
+		}
+	}
 
 	ret = mt6357_battery_init_volt(pdev, bat);
 	if (ret)
