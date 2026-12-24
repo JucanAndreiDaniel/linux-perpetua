@@ -440,11 +440,10 @@
 	charger: charger@6b {
 		compatible = "ti,bq25601";
 		reg = <0x6b>;
-		/* STAT, and the PMIC's charger detection for the cable */
-		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_BOTH>,
-				      <&mt6357_pmic 54 IRQ_TYPE_EDGE_BOTH>;
-		/* Nothing tells a charger from a computer yet: the USB 2.0 limit. */
-		input-current-limit-microamp = <500000>;
+		/* STAT */
+		interrupts-extended = <&pio 11 IRQ_TYPE_EDGE_BOTH>;
+		input-current-limit-microamp = <2100000>;
+		power-supplies = <&charger_type>;
 		monitored-battery = <&battery>;
 	};
 };
@@ -561,6 +560,11 @@
 		shunt-resistor-micro-ohms = <10000>;
 		monitored-battery = <&battery>;
 		power-supplies = <&charger>;
+	};
+
+	charger_type: charger-type {
+		compatible = "mediatek,mt6357-charger-type";
+		phys = <&u2port PHY_TYPE_USB2>;
 	};
 
 	/* Holding the power key restarts a phone that hangs. */
@@ -812,7 +816,7 @@
 
 &usb2 {
 	dr_mode = "peripheral";
-	power-supplies = <&charger>;
+	power-supplies = <&charger_type>;
 	status = "okay";
 };
 
