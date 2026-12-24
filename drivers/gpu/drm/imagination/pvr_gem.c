@@ -52,7 +52,13 @@ static int pvr_gem_mmap(struct drm_gem_object *gem_obj, struct vm_area_struct *v
 	return drm_gem_shmem_mmap(shmem_obj, vma);
 }
 
+static enum drm_gem_object_status pvr_gem_object_status(struct drm_gem_object *obj)
+{
+	return to_drm_gem_shmem_obj(obj)->pages ? DRM_GEM_OBJECT_RESIDENT : 0;
+}
+
 static const struct drm_gem_object_funcs pvr_gem_object_funcs = {
+	.status = pvr_gem_object_status,
 	.free = pvr_gem_object_free,
 	.print_info = drm_gem_shmem_object_print_info,
 	.export = pvr_gem_export,
