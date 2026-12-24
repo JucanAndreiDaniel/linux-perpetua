@@ -21,10 +21,27 @@ properties:
     const: mediatek,mt6357-battery
 
   io-channels:
-    maxItems: 1
+    minItems: 1
+    maxItems: 2
 
   io-channel-names:
-    const: voltage
+    minItems: 1
+    items:
+      - const: voltage
+      - const: temperature
+
+  mediatek,charge-limits:
+    $ref: /schemas/types.yaml#/definitions/int32-matrix
+    description:
+      What the battery takes, by its temperature. The ranges follow each other
+      without gaps. Below the first and from the end of the last, the battery
+      must not be charged.
+    items:
+      items:
+        - description: the lowest temperature of the range, in degrees Celsius
+        - description: the end of the range, in degrees Celsius
+        - description: the charge current, in microampere
+        - description: the charge voltage, in microvolt
 
   shunt-resistor-micro-ohms:
     description: The value of the sense resistor.
@@ -35,5 +52,8 @@ required:
   - io-channel-names
   - shunt-resistor-micro-ohms
   - monitored-battery
+
+dependencies:
+  mediatek,charge-limits: [ power-supplies ]
 
 unevaluatedProperties: false
