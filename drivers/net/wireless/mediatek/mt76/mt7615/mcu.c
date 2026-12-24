@@ -73,7 +73,7 @@ void mt7615_mcu_fill_msg(struct mt7615_dev *dev, struct sk_buff *skb,
 	u32 val;
 
 	/* TODO: make dynamic based on msg type */
-	dev->mt76.mcu.timeout = 20 * HZ;
+	dev->mt76.mcu.timeout = is_mt6765(&dev->mt76) ? 5 * HZ : 20 * HZ;
 
 	seq = ++dev->mt76.mcu.msg_seq & 0xf;
 	if (!seq)
