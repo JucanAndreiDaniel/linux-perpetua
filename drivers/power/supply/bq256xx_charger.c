@@ -1145,6 +1145,7 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 {
 	struct bq256xx_device *bq = private;
 	struct bq256xx_state state;
+	bool was_online;
 	int ret;
 
 	ret = bq256xx_get_state(bq, &state);
@@ -1155,8 +1156,16 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 		goto irq_out;
 
 	mutex_lock(&bq->lock);
+	was_online = bq->state.online;
 	bq->state = state;
 	mutex_unlock(&bq->lock);
+
+	/* The chip has set its own limit for the input that just came. */
+	if (state.online && !was_online) {
+		ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
+		if (ret)
+			dev_err(bq->dev, "failed to limit the input: %d\n", ret);
+	}
 
 	power_supply_changed(bq->charger);
 
