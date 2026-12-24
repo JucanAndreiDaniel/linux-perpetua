@@ -1,0 +1,74 @@
+# SPDX-License-Identifier: (GPL-2.0-only OR BSD-2-Clause)
+%YAML 1.2
+---
+$id: http://devicetree.org/schemas/soc/mediatek/mediatek,mt6765-spm-suspend.yaml#
+$schema: http://devicetree.org/meta-schemas/core.yaml#
+
+title: MediaTek MT6765 system sleep mailbox
+
+maintainers:
+  - Jucan Andrei Daniel <23665744+JucanAndreiDaniel@users.noreply.github.com>
+
+description:
+  The mailbox of the system power processor (SSPM) that announces the sleep of
+  the whole system. The system power manager (SPM) then switches off the
+  oscillator and puts the memory into self-refresh.
+
+properties:
+  compatible:
+    const: mediatek,mt6765-spm-suspend
+
+  reg:
+    items:
+      - description: Memory for the commands and their answers
+      - description: Interrupts in both directions
+
+  reg-names:
+    items:
+      - const: data
+      - const: ctrl
+
+  interrupts:
+    description:
+      The watchdog of the modem. The interrupt controller misses this edge
+      during the sleep, only the SPM sees it.
+    maxItems: 1
+
+  mediatek,scpsys:
+    $ref: /schemas/types.yaml#/definitions/phandle
+    description: The registers of the SPM
+
+  mediatek,spm-firmware:
+    $ref: /schemas/types.yaml#/definitions/uint32-array
+    description:
+      The program of the SPM that fits the memory of the board. The bootloader
+      loads all of them.
+    items:
+      - description: Index of the program
+        maximum: 4
+      - description: Data rate of the memory in MT/s
+        enum: [1866, 2400, 3200]
+
+required:
+  - compatible
+  - reg
+  - reg-names
+  - interrupts
+  - mediatek,scpsys
+  - mediatek,spm-firmware
+
+additionalProperties: false
+
+examples:
+  - |
+    #include <dt-bindings/interrupt-controller/arm-gic.h>
+    #include <dt-bindings/interrupt-controller/irq.h>
+
+    system-sleep@10460000 {
+        compatible = "mediatek,mt6765-spm-suspend";
+        reg = <0x10460000 0x80>, <0x10461000 0x8>;
+        reg-names = "data", "ctrl";
+        interrupts = <GIC_SPI 261 IRQ_TYPE_EDGE_FALLING>;
+        mediatek,scpsys = <&scpsys>;
+        mediatek,spm-firmware = <1 3200>;
+    };
