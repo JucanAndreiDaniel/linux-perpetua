@@ -116,6 +116,17 @@
 			no-map;
 		};
 
+		/*
+		 * The connectivity core can't access what the modem driver
+		 * gives back of the memory around the modem. Keep its DMA here.
+		 */
+		wifi_dma_mem: wifi-dma {
+			compatible = "restricted-dma-pool";
+			size = <0 0x1000000>;
+			alignment = <0 0x200000>;
+			alloc-ranges = <0 0x40000000 0 0x80000000>;
+		};
+
 		scp_sensors_mem: scp-sensors {
 			size = <0 0x100000>;
 			alignment = <0 0x100000>;
@@ -767,6 +778,6 @@
 };
 
 &wifi {
-	memory-region = <&consys_mem>;
+	memory-region = <&consys_mem>, <&wifi_dma_mem>;
 	status = "okay";
 };
