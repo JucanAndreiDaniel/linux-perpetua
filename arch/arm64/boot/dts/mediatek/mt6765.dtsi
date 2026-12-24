@@ -1031,6 +1031,7 @@
 
 			connectivity: bluetooth {
 				compatible = "mediatek,mt6765-connectivity";
+				interrupts = <GIC_SPI 266 IRQ_TYPE_LEVEL_LOW>;
 				mediatek,consys = <&consys>;
 				mediatek,infracfg = <&infracfg>;
 				power-domains = <&spm MT6765_POWER_DOMAIN_CONN>;
