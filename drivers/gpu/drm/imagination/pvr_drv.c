@@ -30,12 +30,14 @@
 #include <linux/fs.h>
 #include <linux/kernel.h>
 #include <linux/list.h>
+#include <linux/mm.h>
 #include <linux/module.h>
 #include <linux/moduleparam.h>
 #include <linux/of_device.h>
 #include <linux/of_platform.h>
 #include <linux/platform_device.h>
 #include <linux/pm_runtime.h>
+#include <linux/sizes.h>
 #include <linux/xarray.h>
 
 /**
@@ -108,6 +110,17 @@ pvr_ioctl_create_bo(struct drm_device *drm_dev, void *raw_args,
 	}
 
 	sanitized_size = (size_t)args->size;
+
+	/*
+	 * The pages are pinned until the object is gone, out of reach for
+	 * reclaim and for the OOM killer. Refuse large objects while there is
+	 * still memory for everything else.
+	 */
+	if (sanitized_size >= SZ_16M &&
+	    PFN_UP(sanitized_size) > si_mem_available() / 2) {
+		err = -ENOMEM;
+		goto err_drm_dev_exit;
+	}
 
 	/*
 	 * Create a buffer object and transfer ownership to a userspace-

@@ -17,7 +17,6 @@
 #include <linux/gfp.h>
 #include <linux/iosys-map.h>
 #include <linux/log2.h>
-#include <linux/mm.h>
 #include <linux/mutex.h>
 #include <linux/pagemap.h>
 #include <linux/property.h>
@@ -331,14 +330,6 @@ pvr_gem_object_create(struct pvr_device *pvr_dev, size_t size, u64 flags)
 	/* Verify @size and @flags before continuing. */
 	if (size == 0 || !pvr_gem_object_flags_validate(flags))
 		return ERR_PTR(-EINVAL);
-
-	/*
-	 * The pages are pinned until the object is gone, out of reach for
-	 * reclaim and for the OOM killer. Fail while there is still memory for
-	 * everything else.
-	 */
-	if (PFN_UP(size) > si_mem_available() / 2)
-		return ERR_PTR(-ENOMEM);
 
 	if (device_get_dma_attr(drm_dev->dev) == DEV_DMA_COHERENT)
 		flags |= PVR_BO_CPU_CACHED;
