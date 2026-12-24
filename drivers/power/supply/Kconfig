@@ -1281,6 +1281,15 @@ config BATTERY_MT6357
 	  battery on devices with the MediaTek MT6357 PMIC. The module will be
 	  called mt6357_battery.
 
+config CHARGER_TYPE_MT6357
+	tristate "MediaTek MT6357 USB charger detection"
+	depends on MFD_MT6397 && GENERIC_PHY && OF
+	help
+	  Say Y or M here to find out how much current a USB charger or computer
+	  allows, on devices with the MediaTek MT6357 PMIC. Without it they
+	  charge as slowly as from a computer. The module will be called
+	  mt6357_charger_type.
+
 config BATTERY_UG3105
 	tristate "uPI uG3105 battery monitor driver"
 	depends on I2C

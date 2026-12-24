@@ -143,6 +143,7 @@ obj-$(CONFIG_BATTERY_SURFACE)	+= surface_battery.o
 obj-$(CONFIG_CHARGER_SURFACE)	+= surface_charger.o
 obj-$(CONFIG_BATTERY_CHARGER_SURFACE_RT) += surface-rt-ec.o
 obj-$(CONFIG_BATTERY_MT6357)	+= mt6357_battery.o
+obj-$(CONFIG_CHARGER_TYPE_MT6357)	+= mt6357_charger_type.o
 obj-$(CONFIG_BATTERY_UG3105)	+= ug3105_battery.o
 obj-$(CONFIG_CHARGER_QCOM_SMB2)	+= qcom_smbx.o
 obj-$(CONFIG_CHARGER_QCOM_PM7250B)	+= qcom_pm7250b_charger.o
