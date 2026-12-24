@@ -895,6 +895,16 @@
 			status = "disabled";
 		};
 
+		system_sleep: system-sleep@10460000 {
+			compatible = "mediatek,mt6765-spm-suspend";
+			reg = <0 0x10460000 0 0x80>, <0 0x10461000 0 0x8>;
+			reg-names = "data", "ctrl";
+			interrupts = <GIC_SPI 261 IRQ_TYPE_EDGE_FALLING>;
+			mediatek,scpsys = <&scpsys>;
+			/* Boards have to name the memory */
+			status = "disabled";
+		};
+
 		mcdi@10480000 {
 			compatible = "mediatek,mt6765-mcdi";
 			reg = <0 0x10480000 0 0x100>;
