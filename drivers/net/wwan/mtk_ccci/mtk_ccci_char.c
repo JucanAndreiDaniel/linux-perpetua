@@ -68,40 +68,68 @@ static const struct mtk_ccci_port_cfg port_cfgs[MTK_CCCI_NUM_PORTS] = {
 	},
 };
 
+struct mtk_ccci_file {
+	struct mtk_ccci_port *port;
+	unsigned int session;
+};
+
 static int mtk_ccci_port_open(struct inode *inode, struct file *filp)
 {
 	struct miscdevice *misc = filp->private_data;
 	struct mtk_ccci_port *port = container_of(misc, struct mtk_ccci_port, misc);
+	struct mtk_ccci_file *file;
 
-	filp->private_data = port;
+	file = kzalloc_obj(*file);
+	if (!file)
+		return -ENOMEM;
+
+	file->port = port;
+	file->session = READ_ONCE(port->md->session);
+	filp->private_data = file;
 	atomic_inc(&port->open_cnt);
 	return 0;
 }
 
+/*
+ * A modem that starts again has forgotten its AT settings. Hang up, as other
+ * modems do. The services of the modem's messages go on: it asks them again.
+ */
+static bool mtk_ccci_port_hung_up(struct mtk_ccci_file *file)
+{
+	return !file->port->user_header &&
+	       file->session != READ_ONCE(file->port->md->session);
+}
+
 static int mtk_ccci_port_release(struct inode *inode, struct file *filp)
 {
-	struct mtk_ccci_port *port = filp->private_data;
+	struct mtk_ccci_file *file = filp->private_data;
 
-	atomic_dec(&port->open_cnt);
+	atomic_dec(&file->port->open_cnt);
+	kfree(file);
 	return 0;
 }
 
 static ssize_t mtk_ccci_port_read(struct file *filp, char __user *buf,
 				  size_t count, loff_t *ppos)
 {
-	struct mtk_ccci_port *port = filp->private_data;
+	struct mtk_ccci_file *file = filp->private_data;
+	struct mtk_ccci_port *port = file->port;
 	struct sk_buff *skb;
 	size_t hdr_skip, avail, to_copy;
 	int ret;
 
-	while (skb_queue_empty(&port->rx_list)) {
+	while (!mtk_ccci_port_hung_up(file) && skb_queue_empty(&port->rx_list)) {
 		if (filp->f_flags & O_NONBLOCK)
 			return -EAGAIN;
 		ret = wait_event_interruptible(port->rx_wq,
+					       mtk_ccci_port_hung_up(file) ||
 					       !skb_queue_empty(&port->rx_list));
 		if (ret)
 			return ret;
 	}
+
+	if (mtk_ccci_port_hung_up(file))
+		return -EIO;
 
 	skb = skb_dequeue(&port->rx_list);
 	if (!skb)
@@ -135,7 +163,8 @@ static ssize_t mtk_ccci_port_read(struct file *filp, char __user *buf,
 static ssize_t mtk_ccci_port_write(struct file *filp, const char __user *buf,
 				   size_t count, loff_t *ppos)
 {
-	struct mtk_ccci_port *port = filp->private_data;
+	struct mtk_ccci_file *file = filp->private_data;
+	struct mtk_ccci_port *port = file->port;
 	struct mtk_ccci *md = port->md;
 	struct ccci_header hdr;
 	size_t max_payload = CCCI_MTU + 128;
@@ -144,6 +173,8 @@ static ssize_t mtk_ccci_port_write(struct file *filp, const char __user *buf,
 
 	if (!count)
 		return 0;
+	if (mtk_ccci_port_hung_up(file))
+		return -EIO;
 	if (count > max_payload)
 		count = max_payload;
 
@@ -187,10 +218,13 @@ static ssize_t mtk_ccci_port_write(struct file *filp, const char __user *buf,
 
 static __poll_t mtk_ccci_port_poll(struct file *filp, poll_table *wait)
 {
-	struct mtk_ccci_port *port = filp->private_data;
+	struct mtk_ccci_file *file = filp->private_data;
+	struct mtk_ccci_port *port = file->port;
 	__poll_t mask = EPOLLOUT | EPOLLWRNORM;
 
 	poll_wait(filp, &port->rx_wq, wait);
+	if (mtk_ccci_port_hung_up(file))
+		return EPOLLHUP | EPOLLERR | EPOLLIN | EPOLLRDNORM;
 	if (!skb_queue_empty(&port->rx_list))
 		mask |= EPOLLIN | EPOLLRDNORM;
 	return mask;
@@ -199,8 +233,8 @@ static __poll_t mtk_ccci_port_poll(struct file *filp, poll_table *wait)
 static long mtk_ccci_port_ioctl(struct file *filp, unsigned int cmd,
 				unsigned long arg)
 {
-	struct mtk_ccci_port *port = filp->private_data;
-	struct mtk_ccci *md = port->md;
+	struct mtk_ccci_file *file = filp->private_data;
+	struct mtk_ccci *md = file->port->md;
 	unsigned int state;
 
 	switch (cmd) {
@@ -270,9 +304,16 @@ bool mtk_ccci_char_deliver(struct mtk_ccci *md, u16 rx_ch, struct sk_buff *skb)
 	return false;
 }
 
-void mtk_ccci_char_flush_fs(struct mtk_ccci *md)
+void mtk_ccci_char_reset(struct mtk_ccci *md)
 {
-	skb_queue_purge(&md->ports[0].rx_list);
+	int i;
+
+	WRITE_ONCE(md->session, md->session + 1);
+
+	for (i = 0; i < MTK_CCCI_NUM_PORTS; i++) {
+		skb_queue_purge(&md->ports[i].rx_list);
+		wake_up_interruptible(&md->ports[i].rx_wq);
+	}
 }
 
 int mtk_ccci_char_init(struct mtk_ccci *md)

@@ -366,6 +366,7 @@ static void mtk_ccci_exc_work(struct work_struct *work)
 	mtk_ccci_ccif_send_ch(md, H2D_EXCEPTION_ACK);
 	msleep(250);
 	mtk_ccci_dump_status(md, "ccif_exception");
+	mtk_ccci_recover(md);
 }
 
 static irqreturn_t mtk_ccci_ccif_irq1(int irq, void *data)
