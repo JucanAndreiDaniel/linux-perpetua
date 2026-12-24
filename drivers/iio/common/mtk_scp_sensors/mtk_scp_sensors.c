@@ -23,6 +23,7 @@
 #include <linux/remoteproc.h>
 #include <linux/remoteproc/mtk_scp.h>
 #include <linux/unaligned.h>
+#include <linux/units.h>
 #include <linux/workqueue.h>
 
 /* Numbers of the messages in this firmware, others than in enum scp_ipi_id */
@@ -59,6 +60,10 @@
 #define SENSOR_IDLE			msecs_to_jiffies(3000)
 #define SENSOR_FIRST_SAMPLE_MS		1000
 
+/* lux = raw * this / 1000, among others */
+#define LIGHT_CALI_DEFAULT		500
+#define LIGHT_CALI_MAX_SCALE		100
+
 enum { SENSOR_ACCEL, SENSOR_LIGHT, SENSOR_PROX, SENSOR_COUNT };
 
 /* Commands count from one, records from zero */
@@ -83,7 +88,8 @@ struct mtk_scp_sensors {
 	bool valid[SENSOR_COUNT];
 	unsigned long used[SENSOR_COUNT];
 	s32 value[SENSOR_COUNT][3];
-	__le32 levels[2];	/* of proximity: far below the first, near above the second */
+	__le32 levels[2];	/* of proximity: near above the first, far below the second */
+	__le32 light_cali;	/* 0: the firmware's own */
 	struct iio_mount_matrix orientation;
 };
 
@@ -206,6 +212,9 @@ static int sensor_enable(struct mtk_scp_sensors *st, int sensor, bool enable)
 	if (!ret && enable && sensor == SENSOR_PROX && st->levels[0] && st->levels[1])
 		ret = hub_command(st, sensor, HUB_CONFIGURE, st->levels,
 				  sizeof(st->levels));
+	if (!ret && enable && sensor == SENSOR_LIGHT && st->light_cali)
+		ret = hub_command(st, sensor, HUB_CONFIGURE, &st->light_cali,
+				  sizeof(st->light_cali));
 	if (ret)
 		return ret;
 
@@ -342,9 +351,39 @@ static int mtk_scp_sensors_read_raw(struct iio_dev *indio_dev,
 		*val = 0;
 		*val2 = 1000;
 		return IIO_VAL_INT_PLUS_MICRO;
+	case IIO_CHAN_INFO_CALIBSCALE:
+		scoped_guard(mutex, &st->lock)
+			*val = le32_to_cpu(st->light_cali) ?: LIGHT_CALI_DEFAULT;
+		*val2 = LIGHT_CALI_DEFAULT;
+		return IIO_VAL_FRACTIONAL;
 	default:
 		return -EINVAL;
 	}
+}
+
+/* The factory measures how much light reaches the sensor of each phone. */
+static int mtk_scp_sensors_write_raw(struct iio_dev *indio_dev,
+				     struct iio_chan_spec const *chan,
+				     int val, int val2, long mask)
+{
+	struct mtk_scp_sensors *st = iio_priv(indio_dev);
+	u32 cali;
+
+	if (mask != IIO_CHAN_INFO_CALIBSCALE)
+		return -EINVAL;
+
+	if (val < 0 || val2 < 0 || val >= LIGHT_CALI_MAX_SCALE)
+		return -EINVAL;
+	cali = val * LIGHT_CALI_DEFAULT +
+	       DIV_ROUND_CLOSEST(val2, MICRO / LIGHT_CALI_DEFAULT);
+	if (!cali)
+		return -EINVAL;
+
+	guard(mutex)(&st->lock);
+	st->light_cali = cpu_to_le32(cali);
+
+	/* The next read switches it on with the new value. */
+	return st->on[SENSOR_LIGHT] ? sensor_enable(st, SENSOR_LIGHT, false) : 0;
 }
 
 static int mtk_scp_sensors_read_event(struct iio_dev *indio_dev,
@@ -356,14 +395,14 @@ static int mtk_scp_sensors_read_event(struct iio_dev *indio_dev,
 	struct mtk_scp_sensors *st = iio_priv(indio_dev);
 
 	guard(mutex)(&st->lock);
-	*val = le32_to_cpu(st->levels[dir == IIO_EV_DIR_RISING]);
+	*val = le32_to_cpu(st->levels[dir != IIO_EV_DIR_RISING]);
 
 	return IIO_VAL_INT;
 }
 
 /*
  * The levels differ from phone to phone: the factory stores them. The sensor
- * reports far until it has them.
+ * reports far until it has them, and ignores them unless the first is higher.
  */
 static int mtk_scp_sensors_write_event(struct iio_dev *indio_dev,
 				       const struct iio_chan_spec *chan,
@@ -377,7 +416,7 @@ static int mtk_scp_sensors_write_event(struct iio_dev *indio_dev,
 		return -EINVAL;
 
 	guard(mutex)(&st->lock);
-	st->levels[dir == IIO_EV_DIR_RISING] = cpu_to_le32(val);
+	st->levels[dir != IIO_EV_DIR_RISING] = cpu_to_le32(val);
 
 	/* The next read switches it on with the new levels. */
 	return st->on[SENSOR_PROX] ? sensor_enable(st, SENSOR_PROX, false) : 0;
@@ -385,6 +424,7 @@ static int mtk_scp_sensors_write_event(struct iio_dev *indio_dev,
 
 static const struct iio_info mtk_scp_sensors_info = {
 	.read_raw = mtk_scp_sensors_read_raw,
+	.write_raw = mtk_scp_sensors_write_raw,
 	.read_event_value = mtk_scp_sensors_read_event,
 	.write_event_value = mtk_scp_sensors_write_event,
 };
@@ -446,7 +486,8 @@ static const struct iio_chan_spec mtk_scp_sensors_channels[] = {
 	ACCEL_CHANNEL(Z, 2),
 	{
 		.type = IIO_LIGHT,
-		.info_mask_separate = BIT(IIO_CHAN_INFO_PROCESSED),
+		.info_mask_separate = BIT(IIO_CHAN_INFO_PROCESSED) |
+				      BIT(IIO_CHAN_INFO_CALIBSCALE),
 		.address = SENSOR_LIGHT,
 	}, {
 		.type = IIO_PROXIMITY,
