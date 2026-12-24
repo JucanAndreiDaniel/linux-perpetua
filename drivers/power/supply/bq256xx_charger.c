@@ -1141,6 +1141,20 @@ static bool bq256xx_state_changed(struct bq256xx_device *bq,
 	return memcmp(&old_state, new_state, sizeof(struct bq256xx_state)) != 0;
 }
 
+/* The board has a limit, and so has what is plugged in, if someone knows it. */
+static int bq256xx_limit_input(struct bq256xx_device *bq)
+{
+	union power_supply_propval val;
+	int ua = bq->init_data.iindpm;
+
+	if (!power_supply_get_property_from_supplier(bq->charger,
+						     POWER_SUPPLY_PROP_CURRENT_MAX,
+						     &val))
+		ua = min(ua, val.intval);
+
+	return bq->chip_info->bq256xx_set_iindpm(bq, ua);
+}
+
 static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 {
 	struct bq256xx_device *bq = private;
@@ -1162,7 +1176,7 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 
 	/* The chip has set its own limit for the input that just came. */
 	if (state.online && !was_online) {
-		ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
+		ret = bq256xx_limit_input(bq);
 		if (ret)
 			dev_err(bq->dev, "failed to limit the input: %d\n", ret);
 	}
@@ -1171,6 +1185,19 @@ static irqreturn_t bq256xx_irq_handler_thread(int irq, void *private)
 
 irq_out:
 	return IRQ_HANDLED;
+}
+
+static void bq256xx_external_power_changed(struct power_supply *psy)
+{
+	struct bq256xx_device *bq = power_supply_get_drvdata(psy);
+	int ret;
+
+	ret = bq256xx_limit_input(bq);
+	if (ret)
+		dev_err(bq->dev, "failed to limit the input: %d\n", ret);
+
+	/* Boards without the INT pin learn from this about VBUS. */
+	bq256xx_irq_handler_thread(0, bq);
 }
 
 static int bq256xx_request_irq(struct bq256xx_device *bq, int irq)
@@ -1238,6 +1265,7 @@ static const struct power_supply_desc bq256xx_power_supply_desc = {
 	.num_properties = ARRAY_SIZE(bq256xx_power_supply_props),
 	.get_property = bq256xx_get_charger_property,
 	.set_property = bq256xx_set_charger_property,
+	.external_power_changed = bq256xx_external_power_changed,
 	.property_is_writeable = bq256xx_property_is_writeable,
 };
 
@@ -1595,7 +1623,7 @@ static int bq256xx_hw_init(struct bq256xx_device *bq)
 	if (ret)
 		return ret;
 
-	ret = bq->chip_info->bq256xx_set_iindpm(bq, bq->init_data.iindpm);
+	ret = bq256xx_limit_input(bq);
 	if (ret)
 		return ret;
 
@@ -1671,7 +1699,7 @@ static int bq256xx_probe(struct i2c_client *client)
 	struct bq256xx_device *bq;
 	struct power_supply_config psy_cfg = { };
 
-	int irq, ret;
+	int ret;
 
 	bq = devm_kzalloc(dev, sizeof(*bq), GFP_KERNEL);
 	if (!bq)
@@ -1727,16 +1755,6 @@ static int bq256xx_probe(struct i2c_client *client)
 
 	if (client->irq) {
 		ret = bq256xx_request_irq(bq, client->irq);
-		if (ret)
-			return ret;
-	}
-
-	/* Boards without the INT pin may have a second line, for VBUS */
-	irq = fwnode_irq_get(dev_fwnode(dev), 1);
-	if (irq == -EPROBE_DEFER)
-		return irq;
-	if (irq > 0) {
-		ret = bq256xx_request_irq(bq, irq);
 		if (ret)
 			return ret;
 	}
