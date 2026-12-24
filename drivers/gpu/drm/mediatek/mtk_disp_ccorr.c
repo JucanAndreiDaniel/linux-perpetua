@@ -83,19 +83,22 @@ void mtk_ccorr_stop(struct device *dev)
 void mtk_ccorr_ctm_set(struct device *dev, struct drm_crtc_state *state)
 {
 	struct mtk_disp_ccorr *ccorr = dev_get_drvdata(dev);
+	/* Without a matrix the colors go through as they are. */
+	static const u64 identity[9] = {
+		[0] = BIT_ULL(32), [4] = BIT_ULL(32), [8] = BIT_ULL(32),
+	};
 	struct drm_property_blob *blob = state->ctm;
 	struct drm_color_ctm *ctm;
-	const u64 *input;
+	const u64 *input = identity;
 	uint16_t coeffs[9] = { 0 };
 	int i;
 	struct cmdq_pkt *cmdq_pkt = NULL;
 	u32 matrix_bits = ccorr->data->matrix_bits;
 
-	if (!blob)
-		return;
-
-	ctm = (struct drm_color_ctm *)blob->data;
-	input = ctm->matrix;
+	if (blob) {
+		ctm = (struct drm_color_ctm *)blob->data;
+		input = ctm->matrix;
+	}
 
 	for (i = 0; i < ARRAY_SIZE(coeffs); i++)
 		coeffs[i] = drm_color_ctm_s31_32_to_qm_n(input[i], 2, matrix_bits);
