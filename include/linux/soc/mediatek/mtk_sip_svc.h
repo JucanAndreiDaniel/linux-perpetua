@@ -25,6 +25,10 @@
 /* Modem related SMC call */
 #define MTK_SIP_KERNEL_CCCI_CONTROL	MTK_SIP_SMC_CMD(0x505)
 
+/* Switch a CPU or cluster off that PSCI has stopped */
+#define MTK_SIP_POWER_DOWN_CLUSTER	MTK_SIP_SMC_CMD(0x210)
+#define MTK_SIP_POWER_DOWN_CORE		MTK_SIP_SMC_CMD(0x212)
+
 /* DVFSRC SMC calls */
 #define MTK_SIP_DVFSRC_VCOREFS_CONTROL	MTK_SIP_SMC_CMD(0x506)
 
