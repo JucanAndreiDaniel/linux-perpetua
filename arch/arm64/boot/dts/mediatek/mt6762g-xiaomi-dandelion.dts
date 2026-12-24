@@ -557,6 +557,7 @@
 					 <10 15 1440000 4368000>,
 					 <15 50 2040000 4368000>,
 					 <50 60 2040000 4200000>;
+		mediatek,low-voltage-cpu-khz = <1351000>;
 		shunt-resistor-micro-ohms = <10000>;
 		monitored-battery = <&battery>;
 		power-supplies = <&charger>;
