@@ -44,6 +44,16 @@ struct ccci_tag_md_info {
 	u32 reserved[2];
 } __packed;
 
+/* Region behind the others: what is in no other one is for the kernel. */
+#define CCCI_MPU_REGION_BACKGROUND	30
+
+struct ccci_tag_mpu {
+	u32 start;
+	u32 end;		/* inclusive */
+	u32 region;
+	u32 permissions[3];
+} __packed;
+
 struct ccci_tag_smem_layout {
 	u64 base_addr;
 	u32 ap_md1_smem_offset;
@@ -245,6 +255,78 @@ struct ccci_smem_region *mtk_ccci_get_smem(struct mtk_ccci *md,
 			return &md->c_regions[i];
 	}
 	return NULL;
+}
+
+static bool mtk_ccci_mem_protected(const struct ccci_tag_mpu *mpu, int num,
+				   u64 start, u64 end)
+{
+	int i;
+
+	for (i = 0; i < num; i++) {
+		/* One region is behind the others and spans all of the memory. */
+		if (mpu[i].region == CCCI_MPU_REGION_BACKGROUND)
+			continue;
+		if (mpu[i].start < end && start <= mpu[i].end)
+			return true;
+	}
+
+	return false;
+}
+
+/*
+ * The bootloader reserves more memory than the modem image needs, and lists
+ * the parts between and behind its sections that the kernel can have.
+ */
+static void mtk_ccci_free_unused_mem(struct mtk_ccci *md)
+{
+	struct ccci_tag_mpu mpu[32];
+	unsigned long freed = 0;
+	u32 allowed = 0, num = 0;
+	int i, mpu_num;
+
+	if (find_lk_tag(md, "free_in_kernel", &allowed, sizeof(allowed)) !=
+	    sizeof(allowed) || allowed != 1)
+		return;
+
+	if (find_lk_tag(md, "retrieve_num", &num, sizeof(num)) != sizeof(num))
+		return;
+
+	mpu_num = find_lk_tag(md, "md_mpu_inf", mpu, sizeof(mpu));
+	if (mpu_num < (int)sizeof(mpu[0]))
+		return;
+	mpu_num /= sizeof(mpu[0]);
+
+	for (i = 0; i < min(num, 16u); i++) {
+		unsigned long pfn, end_pfn;
+		char name[16];
+		u64 range[2];
+
+		snprintf(name, sizeof(name), "retrieve%d", i);
+		if (find_lk_tag(md, name, range, sizeof(range)) != sizeof(range))
+			continue;
+
+		if (!range[1] || range[1] > SZ_512M ||
+		    !PAGE_ALIGNED(range[0] | range[1]) ||
+		    mtk_ccci_mem_protected(mpu, mpu_num, range[0],
+					   range[0] + range[1])) {
+			dev_warn(md->dev, "not freeing %#llx+%#llx\n",
+				 range[0], range[1]);
+			continue;
+		}
+
+		end_pfn = PHYS_PFN(range[0] + range[1]);
+		for (pfn = PHYS_PFN(range[0]); pfn < end_pfn; pfn++) {
+			/* It is free already if the driver was here before. */
+			if (!pfn_valid(pfn) || !PageReserved(pfn_to_page(pfn)))
+				continue;
+			free_reserved_page(pfn_to_page(pfn));
+			freed++;
+		}
+	}
+
+	if (freed)
+		dev_info(md->dev, "freed %lu MiB the modem does not use\n",
+			 freed >> (20 - PAGE_SHIFT));
 }
 
 static int mtk_ccci_parse_smem(struct mtk_ccci *md)
@@ -1487,6 +1569,8 @@ static int mtk_ccci_probe(struct platform_device *pdev)
 	md->tag_vir = memremap(md->tag_phy, md->tag_size, MEMREMAP_WB);
 	if (!md->tag_vir)
 		return -ENOMEM;
+
+	mtk_ccci_free_unused_mem(md);
 
 	ret = mtk_ccci_parse_smem(md);
 	if (ret)
