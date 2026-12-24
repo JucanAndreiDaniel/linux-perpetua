@@ -5,7 +5,8 @@
  * The subsystem has a processor of its own, which runs from memory shared
  * with it and serves all radios. The driver powers it up and loads its
  * firmware. BTIF, a serial port, then carries packets of the STP link layer:
- * the commands to the processor (WMT), Bluetooth and GNSS.
+ * the commands to the processor (WMT), Bluetooth and GNSS. Voice packets have
+ * a path of their own, see btmt6765_sco.c.
  */
 
 #include <linux/bitfield.h>
@@ -36,6 +37,7 @@
 #include <net/bluetooth/bluetooth.h>
 #include <net/bluetooth/hci_core.h>
 
+#include "btmt6765.h"
 #include "btmtk.h"
 #include "hci_uart.h"
 
@@ -98,6 +100,7 @@ struct btmt6765 {
 	struct device *dev;
 	struct hci_uart hu;
 	struct hci_dev *hdev;
+	struct btmt6765_sco *sco;
 
 	void __iomem *base;
 	void __iomem *btif;
@@ -206,10 +209,19 @@ static void btmt6765_tx_work(struct work_struct *work)
 	}
 }
 
+static int btmt6765_recv_event(struct hci_dev *hdev, struct sk_buff *skb)
+{
+	struct btmt6765 *bdev = hci_get_drvdata(hdev);
+
+	btmt6765_sco_event(bdev->sco, skb);
+
+	return hci_recv_frame(hdev, skb);
+}
+
 static const struct h4_recv_pkt btmt6765_recv_pkts[] = {
 	{ H4_RECV_ACL,   .recv = hci_recv_frame },
 	{ H4_RECV_SCO,   .recv = hci_recv_frame },
-	{ H4_RECV_EVENT, .recv = hci_recv_frame },
+	{ H4_RECV_EVENT, .recv = btmt6765_recv_event },
 };
 
 static void btmt6765_stp_packet(struct btmt6765 *bdev, const u8 *p,
@@ -688,6 +700,7 @@ static int btmt6765_close(struct hci_dev *hdev)
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
 
 	cancel_work_sync(&bdev->tx_work);
+	btmt6765_sco_stop(bdev->sco);
 	btmt6765_put(bdev);
 
 	return 0;
@@ -717,6 +730,7 @@ static int btmt6765_shutdown(struct hci_dev *hdev)
 	struct btmt6765 *bdev = hci_get_drvdata(hdev);
 
 	WRITE_ONCE(bdev->bt_on, false);
+	btmt6765_sco_stop(bdev->sco);
 
 	return WMT(bdev, "Bluetooth off", 0x01, 0x06, 0x02, 0x00, 0x00, 0x00);
 }
@@ -734,6 +748,8 @@ static int btmt6765_send(struct hci_dev *hdev, struct sk_buff *skb)
 		break;
 	case HCI_SCODATA_PKT:
 		hdev->stat.sco_tx++;
+		if (btmt6765_sco_send(bdev->sco, skb))
+			return 0;
 		break;
 	}
 
@@ -807,6 +823,7 @@ static void btmt6765_restart_work(struct work_struct *work)
 		device_release_driver(wifi);
 
 	had_bt = xchg(&bdev->bt_on, false);
+	btmt6765_sco_stop(bdev->sco);
 
 	scoped_guard(mutex, &bdev->power_lock) {
 		btmt6765_down(bdev);
@@ -973,6 +990,16 @@ static int btmt6765_probe(struct serdev_device *serdev)
 	hci_set_quirk(hdev, HCI_QUIRK_INVALID_BDADDR);
 	/* It announces a synchronization train, but has no command for it. */
 	hci_set_quirk(hdev, HCI_QUIRK_BROKEN_LOCAL_EXT_FEATURES_PAGE_2);
+
+	bdev->sco = btmt6765_sco_init(dev, hdev, bdev->base, bdev->infracfg);
+	if (IS_ERR(bdev->sco)) {
+		hci_free_dev(hdev);
+		return dev_err_probe(dev, PTR_ERR(bdev->sco),
+				     "failed to set up voice packets\n");
+	}
+	/* Frames of any codec get through. */
+	if (bdev->sco)
+		hci_set_quirk(hdev, HCI_QUIRK_WIDEBAND_SPEECH_SUPPORTED);
 
 	ret = hci_register_dev(hdev);
 	if (ret < 0) {
