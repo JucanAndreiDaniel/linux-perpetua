@@ -445,6 +445,12 @@
 		input-current-limit-microamp = <2100000>;
 		power-supplies = <&charger_type>;
 		monitored-battery = <&battery>;
+
+		usb_otg_vbus: usb-otg-vbus {
+			regulator-name = "usb-otg-vbus";
+			regulator-min-microvolt = <5150000>;
+			regulator-max-microvolt = <5150000>;
+		};
 	};
 };
 
@@ -772,6 +778,15 @@
 			bias-disable;
 		};
 	};
+
+	/* An adapter for devices connects it to ground. */
+	usb_id_pins: usb-id-pins {
+		pins-id {
+			pinmux = <PINMUX_GPIO41__FUNC_GPIO41>;
+			bias-pull-up;
+			input-enable;
+		};
+	};
 };
 
 &pwrap {
@@ -815,9 +830,19 @@
 };
 
 &usb2 {
-	dr_mode = "peripheral";
+	dr_mode = "otg";
+	pinctrl-names = "default";
+	pinctrl-0 = <&usb_id_pins>;
 	power-supplies = <&charger_type>;
+	usb-role-switch;
 	status = "okay";
+
+	connector {
+		compatible = "gpio-usb-b-connector", "usb-b-connector";
+		type = "micro";
+		id-gpios = <&pio 41 GPIO_ACTIVE_HIGH>;
+		vbus-supply = <&usb_otg_vbus>;
+	};
 };
 
 &wifi {
