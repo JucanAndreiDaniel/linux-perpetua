@@ -253,7 +253,9 @@ static void sensor_drain(struct mtk_scp_sensors *st)
 	u32 read = readl(st->ring), write = readl(st->ring + 4);
 	int sensor;
 
-	if (read >= st->ring_size || write >= st->ring_size || read % RING_RECORD)
+	/* A crash of the firmware can leave anything here. */
+	if (read >= st->ring_size || write >= st->ring_size ||
+	    read % RING_RECORD || write % RING_RECORD)
 		return;
 
 	for (; read != write; read = (read + RING_RECORD) % st->ring_size) {
