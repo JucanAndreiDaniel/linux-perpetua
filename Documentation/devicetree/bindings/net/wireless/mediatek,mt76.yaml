@@ -54,7 +54,8 @@ properties:
   resets:
     maxItems: 1
     description:
-      Specify the consys reset for mt7986.
+      Specify the consys reset for mt7986, or the restart of all radios for
+      mt6765.
 
   reset-names:
     const: consys
