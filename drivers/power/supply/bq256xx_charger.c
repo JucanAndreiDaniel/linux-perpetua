@@ -12,6 +12,7 @@
 #include <linux/power_supply.h>
 #include <linux/property.h>
 #include <linux/regmap.h>
+#include <linux/regulator/driver.h>
 #include <linux/types.h>
 #include <linux/usb/phy.h>
 #include <linux/device.h>
@@ -76,6 +77,10 @@
 
 #define BQ256XX_CHG_CONFIG_MASK		BIT(4)
 #define BQ256XX_CHG_CONFIG_BIT_SHIFT	4
+
+#define BQ256XX_OTG_CONFIG_MASK		BIT(5)
+#define BQ256XX_OTG_uV			5150000
+#define BQ256XX_OTG_START_US		30000
 
 #define BQ256XX_ITERM_MASK		GENMASK(3, 0)
 #define BQ256XX_ITERM_STEP_uA		60000
@@ -1564,6 +1569,45 @@ static int bq256xx_power_supply_init(struct bq256xx_device *bq,
 	return 0;
 }
 
+static const struct regulator_ops bq256xx_otg_ops = {
+	.enable = regulator_enable_regmap,
+	.disable = regulator_disable_regmap,
+	.is_enabled = regulator_is_enabled_regmap,
+};
+
+/* In reverse, the converter supplies VBUS from the battery. */
+static const struct regulator_desc bq256xx_otg_desc = {
+	.name = "usb-otg-vbus",
+	.of_match = "usb-otg-vbus",
+	.type = REGULATOR_VOLTAGE,
+	.owner = THIS_MODULE,
+	.ops = &bq256xx_otg_ops,
+	.fixed_uV = BQ256XX_OTG_uV,
+	.n_voltages = 1,
+	.enable_reg = BQ256XX_CHARGER_CONTROL_0,
+	.enable_mask = BQ256XX_OTG_CONFIG_MASK,
+	.enable_time = BQ256XX_OTG_START_US,
+};
+
+static int bq256xx_otg_init(struct bq256xx_device *bq)
+{
+	struct regulator_config cfg = {
+		.dev = bq->dev,
+		.regmap = bq->regmap,
+		.driver_data = bq,
+	};
+	struct fwnode_handle *node __free(fwnode_handle) =
+		device_get_named_child_node(bq->dev, "usb-otg-vbus");
+	struct regulator_dev *rdev;
+
+	if (!node)
+		return 0;
+
+	rdev = devm_regulator_register(bq->dev, &bq256xx_otg_desc, &cfg);
+
+	return PTR_ERR_OR_ZERO(rdev);
+}
+
 static int bq256xx_hw_init(struct bq256xx_device *bq)
 {
 	struct power_supply_battery_info *bat_info;
@@ -1765,7 +1809,11 @@ static int bq256xx_probe(struct i2c_client *client)
 		return ret;
 	}
 
-	return ret;
+	ret = bq256xx_otg_init(bq);
+	if (ret)
+		return dev_err_probe(dev, ret, "Failed to register the VBUS regulator\n");
+
+	return 0;
 }
 
 static const struct i2c_device_id bq256xx_i2c_ids[] = {
