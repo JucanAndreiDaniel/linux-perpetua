@@ -292,7 +292,8 @@ static u32 dvfsrc_get_current_level_v1(struct mtk_dvfsrc *dvfsrc)
 	u32 val = dvfsrc_readl(dvfsrc, DVFSRC_LEVEL);
 	u32 current_level = FIELD_GET(DVFSRC_V1_LEVEL_CURRENT_LEVEL, val);
 
-	return ffs(current_level) - 1;
+	/* No bit is set while the hardware changes the level. */
+	return current_level ? ffs(current_level) - 1 : 0;
 }
 
 static u32 dvfsrc_get_target_level_v2(struct mtk_dvfsrc *dvfsrc)
