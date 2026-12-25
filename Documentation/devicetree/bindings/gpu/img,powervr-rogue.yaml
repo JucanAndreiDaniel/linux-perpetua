@@ -93,6 +93,17 @@ properties:
       - const: b
     minItems: 1
 
+  operating-points-v2: true
+
+  opp-table:
+    type: object
+
+  vcore-supply:
+    description: Supply of the GPU core, for the voltages of the OPP table
+
+  interconnects:
+    maxItems: 1
+
   dma-coherent: true
 
   resets:
