@@ -8,6 +8,7 @@
  * Copyright (c) 2026 Jucan Andrei Daniel
  */
 
+#include <linux/bitfield.h>
 #include <linux/completion.h>
 #include <linux/crc32.h>
 #include <linux/delay.h>
@@ -55,6 +56,7 @@
 #define RING_HEADER			16
 #define RING_RECORD			44
 #define RING_VALUE			12
+#define RING_ACTION			GENMASK(15, 8)
 
 /* Switch a sensor off when nobody has read it for this long */
 #define SENSOR_IDLE			msecs_to_jiffies(3000)
@@ -262,6 +264,9 @@ static void sensor_drain(struct mtk_scp_sensors *st)
 		u32 record[RING_RECORD / 4];
 
 		memcpy_fromio(record, st->ring + RING_HEADER + read, sizeof(record));
+		/* Zero is a sample; the others are a flush and calibrations. */
+		if (FIELD_GET(RING_ACTION, record[0]))
+			continue;
 		for (sensor = 0; sensor < SENSOR_COUNT; sensor++) {
 			if ((record[0] & 0xff) != sensor_types[sensor] - 1)
 				continue;
