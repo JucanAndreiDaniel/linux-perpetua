@@ -173,6 +173,15 @@ struct pvr_device {
 	/** @pwrseq: Pointer to a power sequencer, if one is used. */
 	struct pwrseq_desc *pwrseq;
 
+	/** @opp: Operating points, if the platform has any. */
+	struct {
+		/** @opp.active_freq: Rate of @core_clk while the GPU is in use, or 0. */
+		unsigned long active_freq;
+
+		/** @opp.suspend_freq: Rate of @core_clk while it is suspended, or 0. */
+		unsigned long suspend_freq;
+	} opp;
+
 	/** @irq: IRQ number. */
 	int irq;
 

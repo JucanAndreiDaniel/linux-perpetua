@@ -18,7 +18,9 @@
 #include <linux/of.h>
 #include <linux/platform_device.h>
 #include <linux/pm_domain.h>
+#include <linux/pm_opp.h>
 #include <linux/pm_runtime.h>
+#include <linux/property.h>
 #include <linux/pwrseq/consumer.h>
 #include <linux/reset.h>
 #include <linux/timer.h>
@@ -367,6 +369,71 @@ const struct pvr_power_sequence_ops pvr_power_sequence_ops_pwrseq = {
 	.power_off = pvr_power_off_sequence_pwrseq,
 };
 
+/**
+ * pvr_power_opp_init() - Get the operating points of the GPU
+ * @pvr_dev: Target PowerVR device.
+ *
+ * They are optional. The GPU runs at the fastest one. While it is suspended it
+ * takes the one with opp-suspend, so that a supply that it shares can go down.
+ * That has to change the clock as well: a power domain may turn it on before
+ * the driver resumes.
+ *
+ * Returns:
+ *  * 0 on success, or
+ *  * Any error code returned by the OPP core.
+ */
+int
+pvr_power_opp_init(struct pvr_device *pvr_dev)
+{
+	struct device *dev = from_pvr_device(pvr_dev)->dev;
+	unsigned long freq = ULONG_MAX;
+	struct dev_pm_opp *opp;
+	int err;
+
+	if (!device_property_present(dev, "operating-points-v2"))
+		return 0;
+
+	if (device_property_present(dev, "vcore-supply")) {
+		err = devm_pm_opp_set_regulators(dev, (const char *[]){ "vcore", NULL });
+		if (err)
+			return dev_err_probe(dev, err, "failed to get the supply\n");
+	}
+
+	err = devm_pm_opp_of_add_table(dev);
+	if (err)
+		return dev_err_probe(dev, err, "failed to add the operating points\n");
+
+	opp = dev_pm_opp_find_freq_floor(dev, &freq);
+	if (IS_ERR(opp))
+		return dev_err_probe(dev, PTR_ERR(opp), "no operating point\n");
+	dev_pm_opp_put(opp);
+
+	pvr_dev->opp.active_freq = freq;
+	pvr_dev->opp.suspend_freq = dev_pm_opp_get_suspend_opp_freq(dev);
+
+	return 0;
+}
+
+static int
+pvr_power_opp_set(struct pvr_device *pvr_dev, unsigned long freq)
+{
+	struct device *dev = from_pvr_device(pvr_dev)->dev;
+	struct dev_pm_opp *opp;
+	int err;
+
+	if (!freq)
+		return 0;
+
+	opp = dev_pm_opp_find_freq_exact(dev, freq, true);
+	if (IS_ERR(opp))
+		return PTR_ERR(opp);
+
+	err = dev_pm_opp_set_opp(dev, opp);
+	dev_pm_opp_put(opp);
+
+	return err;
+}
+
 int
 pvr_power_device_suspend(struct device *dev)
 {
@@ -386,6 +453,12 @@ pvr_power_device_suspend(struct device *dev)
 	}
 
 	err = pvr_dev->device_data->pwr_ops->power_off(pvr_dev);
+	if (err)
+		goto err_drm_dev_exit;
+
+	/* The GPU is off already. Failing here only costs power. */
+	if (pvr_power_opp_set(pvr_dev, pvr_dev->opp.suspend_freq))
+		drm_warn_once(drm_dev, "failed to lower the operating point\n");
 
 err_drm_dev_exit:
 	drm_dev_exit(idx);
@@ -405,9 +478,13 @@ pvr_power_device_resume(struct device *dev)
 	if (!drm_dev_enter(drm_dev, &idx))
 		return -EIO;
 
-	err = pvr_dev->device_data->pwr_ops->power_on(pvr_dev);
+	err = pvr_power_opp_set(pvr_dev, pvr_dev->opp.active_freq);
 	if (err)
 		goto err_drm_dev_exit;
+
+	err = pvr_dev->device_data->pwr_ops->power_on(pvr_dev);
+	if (err)
+		goto err_opp_suspend;
 
 	if (READ_ONCE(pvr_dev->fw_dev.initialised)) {
 		err = pvr_power_fw_enable(pvr_dev, true);
@@ -421,6 +498,9 @@ pvr_power_device_resume(struct device *dev)
 
 err_power_off:
 	pvr_dev->device_data->pwr_ops->power_off(pvr_dev);
+
+err_opp_suspend:
+	pvr_power_opp_set(pvr_dev, pvr_dev->opp.suspend_freq);
 
 err_drm_dev_exit:
 	drm_dev_exit(idx);

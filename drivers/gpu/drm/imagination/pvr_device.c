@@ -771,6 +771,10 @@ pvr_device_init(struct pvr_device *pvr_dev)
 	if (err)
 		return err;
 
+	err = pvr_power_opp_init(pvr_dev);
+	if (err)
+		return err;
+
 	err = pvr_dev->device_data->pwr_ops->init(pvr_dev);
 	if (err)
 		return err;
