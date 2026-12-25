@@ -28,8 +28,6 @@
 #include <linux/suspend.h>
 
 /* The program: loaded by the bootloader, and running */
-#define SPM_FW_LOADED		1
-#define SPM_FW_RUNNING		2
 
 /* MTK_SIP_SPM_ARGS */
 #define SPM_ARGS_FIRMWARE	0
@@ -249,9 +247,9 @@ static int spm_start(struct device *dev)
 	int ret;
 
 	status = spm_smc(MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0);
-	if (status == SPM_FW_RUNNING)
+	if (status == MTK_SIP_SPM_FW_RUNNING)
 		return 0;
-	if (status != SPM_FW_LOADED)
+	if (status != MTK_SIP_SPM_FW_LOADED)
 		return dev_err_probe(dev, -ENODEV, "no firmware: %ld\n",
 				     (long)status);
 
@@ -268,7 +266,7 @@ static int spm_start(struct device *dev)
 		0, 0);
 	local_irq_restore(flags);
 
-	return read_poll_timeout(spm_smc, status, status == SPM_FW_RUNNING,
+	return read_poll_timeout(spm_smc, status, status == MTK_SIP_SPM_FW_RUNNING,
 				 100, 10000, false,
 				 MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0);
 }
