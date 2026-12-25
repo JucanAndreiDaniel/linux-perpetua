@@ -75,6 +75,11 @@ struct dvfsrc_opp_desc {
 	u32 num_opp;
 };
 
+struct dvfsrc_reg_init {
+	u32 offset;
+	u32 val;
+};
+
 struct dvfsrc_soc_data;
 struct mtk_dvfsrc {
 	struct device *dev;
@@ -92,6 +97,14 @@ struct dvfsrc_soc_data {
 	const u8 *bw_units;
 	const bool has_emi_ddr;
 	const struct dvfsrc_opp_desc *opps_desc;
+
+	/* The program of the SPM changes the levels and has to run first */
+	const bool needs_spm;
+
+	/* Settings that the firmware leaves to the driver, in this order */
+	const struct dvfsrc_reg_init *init_regs;
+	u32 num_init_regs;
+
 	u32 (*calc_dram_bw)(struct mtk_dvfsrc *dvfsrc, enum mtk_dvfsrc_bw_type type, u64 bw);
 	u32 (*get_target_level)(struct mtk_dvfsrc *dvfsrc);
 	u32 (*get_current_level)(struct mtk_dvfsrc *dvfsrc);
@@ -150,6 +163,15 @@ enum dvfsrc_regs {
 	DVFSRC_GEAR_INFO_L,
 	DVFSRC_GEAR_INFO_H,
 	DVFSRC_REGS_MAX,
+};
+
+static const int dvfsrc_mt6765_regs[] = {
+	[DVFSRC_SW_REQ] = 0x4,
+	/* The voltage is in the same register */
+	[DVFSRC_SW_REQ2] = 0x4,
+	[DVFSRC_LEVEL] = 0xDC,
+	[DVFSRC_SW_PEAK_BW] = 0x160,
+	[DVFSRC_SW_BW] = 0x16C,
 };
 
 static const int dvfsrc_mt8183_regs[] = {
@@ -652,7 +674,7 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 {
 	struct arm_smccc_res ares;
 	struct mtk_dvfsrc *dvfsrc;
-	int ret;
+	int i, ret;
 
 	dvfsrc = devm_kzalloc(&pdev->dev, sizeof(*dvfsrc), GFP_KERNEL);
 	if (!dvfsrc)
@@ -670,6 +692,13 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 		return dev_err_probe(&pdev->dev, PTR_ERR(dvfsrc->clk),
 				     "Couldn't get and enable DVFSRC clock\n");
 
+	if (dvfsrc->dvd->needs_spm) {
+		arm_smccc_smc(MTK_SIP_SPM_FIRMWARE_STATUS, 0, 0, 0, 0, 0, 0, 0, &ares);
+		if (ares.a0 != MTK_SIP_SPM_FW_RUNNING)
+			return dev_err_probe(&pdev->dev, -EPROBE_DEFER,
+					     "the SPM does not run\n");
+	}
+
 	arm_smccc_smc(MTK_SIP_DVFSRC_VCOREFS_CONTROL, MTK_SIP_DVFSRC_INIT,
 		      0, 0, 0, 0, 0, 0, &ares);
 	if (ares.a0)
@@ -685,7 +714,16 @@ static int mtk_dvfsrc_probe(struct platform_device *pdev)
 			return ret;
 	} else {
 		dvfsrc->curr_opps = &dvfsrc->dvd->opps_desc[dvfsrc->dram_type];
+		if (!dvfsrc->curr_opps->num_opp)
+			return dev_err_probe(&pdev->dev, -EOPNOTSUPP,
+					     "unsupported DRAM type %d\n",
+					     dvfsrc->dram_type);
 	}
+
+	for (i = 0; i < dvfsrc->dvd->num_init_regs; i++)
+		writel(dvfsrc->dvd->init_regs[i].val,
+		       dvfsrc->regs + dvfsrc->dvd->init_regs[i].offset);
+
 	platform_set_drvdata(pdev, dvfsrc);
 
 	ret = devm_of_platform_populate(&pdev->dev);
@@ -717,6 +755,88 @@ static const u32 dvfsrc_bw_max_constr_v2[DVFSRC_BW_MAX] = {
 	[DVFSRC_BW_AVG] = 65535,
 	[DVFSRC_BW_PEAK] = 65535,
 	[DVFSRC_BW_HRT] = 1023,
+};
+
+static const u32 dvfsrc_bw_max_constr_mt6765[DVFSRC_BW_MAX] = {
+	[DVFSRC_BW_AVG] = 255,
+	[DVFSRC_BW_PEAK] = 255,
+	[DVFSRC_BW_HRT] = 0,
+};
+
+static const struct dvfsrc_opp dvfsrc_opp_mt6765_lp4[] = {
+	{ 0, 0 }, { 1, 0 }, { 1, 0 }, { 2, 0 },
+	{ 2, 1 }, { 2, 0 }, { 2, 1 }, { 2, 1 },
+	{ 3, 1 }, { 3, 2 }, { 3, 1 }, { 3, 2 },
+	{ 3, 1 }, { 3, 2 }, { 3, 2 }, { 3, 2 },
+};
+
+#define MT6765_LP4_OPPS {					\
+		.opps = dvfsrc_opp_mt6765_lp4,			\
+		.num_opp = ARRAY_SIZE(dvfsrc_opp_mt6765_lp4),	\
+	}
+
+/* LPDDR3, number 2, needs other settings and is not supported */
+static const struct dvfsrc_opp_desc dvfsrc_opp_mt6765_desc[] = {
+	[0] = MT6765_LP4_OPPS,
+	[1] = MT6765_LP4_OPPS,
+	[3] = MT6765_LP4_OPPS,
+	[4] = MT6765_LP4_OPPS,
+};
+
+/*
+ * From the vendor kernel. Starts with a request for the highest voltage, which
+ * holds until a user of the regulator asks for less.
+ */
+static const struct dvfsrc_reg_init dvfsrc_mt6765_init_regs[] = {
+	{ 0x004, 0x0000000c },
+	{ 0x00c, 0x00240009 },
+	{ 0x014, 0x09000000 },
+	{ 0x018, 0x003e362c },
+	{ 0x024, 0x00000033 },
+	{ 0x028, 0x0000004c },
+	{ 0x03c, 0x00000007 },
+	{ 0x040, 0x00000038 },
+	{ 0x044, 0x000080c0 },
+	{ 0x078, 0x000080c0 },
+	{ 0x048, 0x000c0000 },
+	{ 0x050, 0x00000036 },
+	{ 0x084, 0x20000000 },
+	{ 0x0d8, 0x00000014 },
+	{ 0x09c, 0x00000003 },
+	/* The voltage and memory speed of each level, two per register */
+	{ 0x0e0, 0x00010000 },
+	{ 0x0e4, 0x00020101 },
+	{ 0x0e8, 0x01020012 },
+	{ 0x0ec, 0x02120112 },
+	{ 0x0f0, 0x00230013 },
+	{ 0x0f4, 0x01230113 },
+	{ 0x0f8, 0x02230213 },
+	{ 0x0fc, 0x03230323 },
+	/* Hold one level while the collector starts */
+	{ 0x300, 0x20000000 },
+	{ 0x604, 0x0000000c },
+	{ 0x180, 0x0000407f },
+	{ 0x000, 0x0000407b },
+	{ 0x000, 0x0000017b },
+	{ 0x300, 0x00000000 },
+};
+
+static const struct dvfsrc_soc_data mt6765_data = {
+	.opps_desc = dvfsrc_opp_mt6765_desc,
+	.regs = dvfsrc_mt6765_regs,
+	.needs_spm = true,
+	.init_regs = dvfsrc_mt6765_init_regs,
+	.num_init_regs = ARRAY_SIZE(dvfsrc_mt6765_init_regs),
+	.calc_dram_bw = dvfsrc_calc_dram_bw_v1,
+	.get_target_level = dvfsrc_get_target_level_v1,
+	.get_current_level = dvfsrc_get_current_level_v1,
+	.get_vcore_level = dvfsrc_get_vcore_level_v1,
+	.set_dram_bw = dvfsrc_set_dram_bw_v1,
+	.set_dram_peak_bw = dvfsrc_set_dram_peak_bw_v1,
+	.set_vcore_level = dvfsrc_set_vcore_level_v1,
+	.wait_for_vcore_level = dvfsrc_wait_for_vcore_level_v1,
+	.bw_max_constraints = dvfsrc_bw_max_constr_mt6765,
+	.bw_min_constraints = dvfsrc_bw_min_constr_none,
 };
 
 static const struct dvfsrc_opp dvfsrc_opp_mt6893_lp4[] = {
@@ -857,6 +977,7 @@ static const struct dvfsrc_soc_data mt8196_data = {
 };
 
 static const struct of_device_id mtk_dvfsrc_of_match[] = {
+	{ .compatible = "mediatek,mt6765-dvfsrc", .data = &mt6765_data },
 	{ .compatible = "mediatek,mt6893-dvfsrc", .data = &mt6893_data },
 	{ .compatible = "mediatek,mt8183-dvfsrc", .data = &mt8183_data },
 	{ .compatible = "mediatek,mt8195-dvfsrc", .data = &mt8195_data },
