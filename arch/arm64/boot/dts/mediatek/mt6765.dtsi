@@ -4,6 +4,7 @@
  */
 
 #include <dt-bindings/gpio/gpio.h>
+#include <dt-bindings/interconnect/mediatek,mt8183.h>
 #include <dt-bindings/interrupt-controller/arm-gic.h>
 #include <dt-bindings/interrupt-controller/irq.h>
 #include <dt-bindings/phy/phy.h>
@@ -92,6 +93,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <90>;
@@ -115,6 +118,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <90>;
@@ -138,6 +143,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <90>;
@@ -161,6 +168,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster0_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <90>;
@@ -184,6 +193,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <71>;
@@ -207,6 +218,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <71>;
@@ -230,6 +243,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <71>;
@@ -253,6 +268,8 @@
 				 <&topckgen CLK_TOP_ARMPLL_DIVIDER_PLL2_EN>;
 			clock-names = "cpu", "intermediate";
 			operating-points-v2 = <&cluster1_opp>;
+			interconnects = <&emi_icc MASTER_MCUSYS
+					 &emi_icc SLAVE_DDR_EMI>;
 			mediatek,cci = <&cci>;
 			capacity-dmips-mhz = <1024>;
 			dynamic-power-coefficient = <71>;
@@ -308,96 +325,112 @@
 		opp-900000000 {
 			opp-hz = /bits/ 64 <900000000>;
 			opp-microvolt = <600000>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-979000000 {
 			opp-hz = /bits/ 64 <979000000>;
 			opp-microvolt = <625000>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1085000000 {
 			opp-hz = /bits/ 64 <1085000000>;
 			opp-microvolt = <656250>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1218000000 {
 			opp-hz = /bits/ 64 <1218000000>;
 			opp-microvolt = <693750>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1351000000 {
 			opp-hz = /bits/ 64 <1351000000>;
 			opp-microvolt = <737500>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1484000000 {
 			opp-hz = /bits/ 64 <1484000000>;
 			opp-microvolt = <800000>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1617000000 {
 			opp-hz = /bits/ 64 <1617000000>;
 			opp-microvolt = <812500>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1750000000 {
 			opp-hz = /bits/ 64 <1750000000>;
 			opp-microvolt = <850000>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1779000000 {
 			opp-hz = /bits/ 64 <1779000000>;
 			opp-microvolt = <887500>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1809000000 {
 			opp-hz = /bits/ 64 <1809000000>;
 			opp-microvolt = <918750>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1838000000 {
 			opp-hz = /bits/ 64 <1838000000>;
 			opp-microvolt = <950000>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1868000000 {
 			opp-hz = /bits/ 64 <1868000000>;
 			opp-microvolt = <981250>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1897000000 {
 			opp-hz = /bits/ 64 <1897000000>;
 			opp-microvolt = <1012500>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1927000000 {
 			opp-hz = /bits/ 64 <1927000000>;
 			opp-microvolt = <1043750>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1961000000 {
 			opp-hz = /bits/ 64 <1961000000>;
 			opp-microvolt = <1081250>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-2001000000 {
 			opp-hz = /bits/ 64 <2001000000>;
 			opp-microvolt = <1118750>;
+			opp-peak-kBps = <7700000>;
 			clock-latency-ns = <2000000>;
 		};
 	};
@@ -409,97 +442,131 @@
 		opp-400000000 {
 			opp-hz = /bits/ 64 <400000000>;
 			opp-microvolt = <600000>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-501000000 {
 			opp-hz = /bits/ 64 <501000000>;
 			opp-microvolt = <643750>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-542000000 {
 			opp-hz = /bits/ 64 <542000000>;
 			opp-microvolt = <656250>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-643000000 {
 			opp-hz = /bits/ 64 <643000000>;
 			opp-microvolt = <693750>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-745000000 {
 			opp-hz = /bits/ 64 <745000000>;
 			opp-microvolt = <737500>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-846000000 {
 			opp-hz = /bits/ 64 <846000000>;
 			opp-microvolt = <800000>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-948000000 {
 			opp-hz = /bits/ 64 <948000000>;
 			opp-microvolt = <812500>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1050000000 {
 			opp-hz = /bits/ 64 <1050000000>;
 			opp-microvolt = <850000>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1102000000 {
 			opp-hz = /bits/ 64 <1102000000>;
 			opp-microvolt = <887500>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1155000000 {
 			opp-hz = /bits/ 64 <1155000000>;
 			opp-microvolt = <918750>;
+			opp-peak-kBps = <1000000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1208000000 {
 			opp-hz = /bits/ 64 <1208000000>;
 			opp-microvolt = <950000>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1261000000 {
 			opp-hz = /bits/ 64 <1261000000>;
 			opp-microvolt = <981250>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1314000000 {
 			opp-hz = /bits/ 64 <1314000000>;
 			opp-microvolt = <1012500>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1367000000 {
 			opp-hz = /bits/ 64 <1367000000>;
 			opp-microvolt = <1043750>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1429000000 {
 			opp-hz = /bits/ 64 <1429000000>;
 			opp-microvolt = <1081250>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
 		};
 
 		opp-1500000000 {
 			opp-hz = /bits/ 64 <1500000000>;
 			opp-microvolt = <1118750>;
+			opp-peak-kBps = <5200000>;
 			clock-latency-ns = <2000000>;
+		};
+	};
+
+	gpu_opp: opp-table-gpu {
+		compatible = "operating-points-v2";
+
+		/* Off, but the power domains turn the clock on before the driver */
+		opp-26000000 {
+			opp-hz = /bits/ 64 <26000000>;
+			opp-microvolt = <700000>;
+			opp-peak-kBps = <0>;
+			opp-suspend;
+		};
+
+		opp-650000000 {
+			opp-hz = /bits/ 64 <650000000>;
+			opp-microvolt = <800000>;
+			opp-peak-kBps = <7700000>;
 		};
 	};
 
@@ -836,6 +903,30 @@
 			clock-names = "kpd";
 
 			status = "disabled";
+		};
+
+		dvfsrc: system-controller@10012000 {
+			compatible = "mediatek,mt6765-dvfsrc";
+			reg = <0 0x10012000 0 0x1000>;
+			clocks = <&clk26m>;
+
+			regulators {
+				compatible = "mediatek,mt6765-dvfsrc-regulator";
+
+				dvfsrc_vcore: dvfsrc-vcore {
+					regulator-name = "dvfsrc-vcore";
+					/* The display clock needs 700 mV */
+					regulator-min-microvolt = <700000>;
+					regulator-max-microvolt = <800000>;
+					regulator-always-on;
+				};
+			};
+
+			emi_icc: interconnect {
+				compatible = "mediatek,mt6765-emi",
+					     "mediatek,mt8183-emi";
+				#interconnect-cells = <1>;
+			};
 		};
 
 		systimer: timer@10017000 {
@@ -1375,6 +1466,9 @@
 			/* The fastest rate of the vendor kernel at the 0.8 V of VCORE */
 			assigned-clocks = <&apmixed CLK_APMIXED_MFGPLL>;
 			assigned-clock-rates = <650000000>;
+			operating-points-v2 = <&gpu_opp>;
+			vcore-supply = <&dvfsrc_vcore>;
+			interconnects = <&emi_icc MASTER_MFG &emi_icc SLAVE_DDR_EMI>;
 			power-domains = <&spm MT6765_POWER_DOMAIN_MFG>,
 					<&spm MT6765_POWER_DOMAIN_MFG_CORE0>;
 			power-domain-names = "a", "b";
