@@ -8,6 +8,7 @@
 #include <linux/cpu.h>
 #include <linux/cpufreq.h>
 #include <linux/cpumask.h>
+#include <linux/interconnect.h>
 #include <linux/minmax.h>
 #include <linux/module.h>
 #include <linux/of.h>
@@ -59,6 +60,8 @@ struct mtk_cpu_dvfs_info {
 	struct regulator *sram_reg;
 	struct clk *cpu_clk;
 	struct clk *inter_clk;
+	struct icc_path *icc_path;
+	u32 peak_bw;
 	struct list_head list_head;
 	int intermediate_voltage;
 	bool need_voltage_tracking;
@@ -193,6 +196,20 @@ static int mtk_cpufreq_set_voltage(struct mtk_cpu_dvfs_info *info, int vproc)
 	return ret;
 }
 
+static int mtk_cpufreq_set_bandwidth(struct mtk_cpu_dvfs_info *info, u32 peak_bw)
+{
+	int ret;
+
+	if (peak_bw == info->peak_bw)
+		return 0;
+
+	ret = icc_set_bw(info->icc_path, 0, peak_bw);
+	if (!ret)
+		info->peak_bw = peak_bw;
+
+	return ret;
+}
+
 static bool is_ccifreq_ready(struct mtk_cpu_dvfs_info *info)
 {
 	struct device_link *sup_link;
@@ -226,6 +243,7 @@ static int mtk_cpufreq_set_target(struct cpufreq_policy *policy,
 	struct dev_pm_opp *opp;
 	long freq_hz, pre_freq_hz;
 	int vproc, pre_vproc, inter_vproc, target_vproc, ret;
+	u32 peak_bw;
 
 	inter_vproc = info->intermediate_voltage;
 
@@ -254,7 +272,13 @@ static int mtk_cpufreq_set_target(struct cpufreq_policy *policy,
 		goto out;
 	}
 	vproc = dev_pm_opp_get_voltage(opp);
+	peak_bw = dev_pm_opp_get_bw(opp, true, 0);
 	dev_pm_opp_put(opp);
+
+	/* Slow memory costs speed, but it is no reason to stay at this rate. */
+	if (peak_bw > info->peak_bw && mtk_cpufreq_set_bandwidth(info, peak_bw))
+		dev_warn_ratelimited(cpu_dev, "cpu%d: failed to raise the bandwidth\n",
+				     policy->cpu);
 
 	/*
 	 * If MediaTek cci is supported but is not ready, we will use the value
@@ -324,6 +348,10 @@ static int mtk_cpufreq_set_target(struct cpufreq_policy *policy,
 	}
 
 	info->current_freq = freq_hz;
+
+	if (mtk_cpufreq_set_bandwidth(info, peak_bw))
+		dev_warn_ratelimited(cpu_dev, "cpu%d: failed to lower the bandwidth\n",
+				     policy->cpu);
 
 out:
 	mutex_unlock(&info->reg_lock);
@@ -468,18 +496,26 @@ static int mtk_cpu_dvfs_info_init(struct mtk_cpu_dvfs_info *info, int cpu)
 		}
 	}
 
+	/* Optional: the memory can follow the speed of the CPUs. */
+	info->icc_path = of_icc_get(cpu_dev, NULL);
+	if (IS_ERR(info->icc_path)) {
+		ret = PTR_ERR(info->icc_path);
+		dev_err_probe(cpu_dev, ret, "cpu%d: failed to get interconnect\n", cpu);
+		goto out_disable_sram_reg;
+	}
+
 	/* Get OPP-sharing information from "operating-points-v2" bindings */
 	ret = dev_pm_opp_of_get_sharing_cpus(cpu_dev, &info->cpus);
 	if (ret) {
 		dev_err_probe(cpu_dev, ret,
 			"cpu%d: failed to get OPP-sharing information\n", cpu);
-		goto out_disable_sram_reg;
+		goto out_put_icc_path;
 	}
 
 	ret = dev_pm_opp_of_cpumask_add_table(&info->cpus);
 	if (ret) {
 		dev_err_probe(cpu_dev, ret, "cpu%d: no OPP table\n", cpu);
-		goto out_disable_sram_reg;
+		goto out_put_icc_path;
 	}
 
 	ret = clk_prepare_enable(info->cpu_clk);
@@ -567,6 +603,9 @@ out_disable_mux_clock:
 out_free_opp_table:
 	dev_pm_opp_of_cpumask_remove_table(&info->cpus);
 
+out_put_icc_path:
+	icc_put(info->icc_path);
+
 out_disable_sram_reg:
 	if (info->sram_reg)
 		regulator_disable(info->sram_reg);
@@ -606,6 +645,7 @@ static void mtk_cpu_dvfs_info_release(struct mtk_cpu_dvfs_info *info)
 	clk_put(info->cpu_clk);
 	clk_disable_unprepare(info->inter_clk);
 	clk_put(info->inter_clk);
+	icc_put(info->icc_path);
 	dev_pm_opp_of_cpumask_remove_table(&info->cpus);
 	dev_pm_opp_unregister_notifier(info->cpu_dev, &info->opp_nb);
 	if (info->soc_data->ccifreq_supported)
